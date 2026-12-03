@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.2.0 (built 2026-12-03, waiting for its test in Logic)
+## 0.2.0 (finished, 2026-12-03)
 
+- Tested in Logic on the Intel Mac on 2026-12-03: works, no issues detected. Not tried on the M4 Mac.
 - New name: **Tyche RVG** (was particlehold). Codes, bundle id, file names, controls and MIDI numbers unchanged.
 - New look: the "gold sections" look of Anamnesis 0.3.1, as in the approved mock-up (2026-12-03). The window is
   780 x 600 at 100% (was 780 x 470). Clock is now three lamps instead of a menu. Amber is gone: the + and - lamps show
