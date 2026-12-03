@@ -10,7 +10,7 @@ endif()
 
 # The version is the plugin's version in Logic. Raise it with every milestone: macOS and Logic cache a plugin's
 # details and only refresh them when the installed version goes up.
-project(particlehold VERSION 0.1.0 LANGUAGES C CXX)
+project(particlehold VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,14 @@ if(PARTICLEHOLD_BUILD_PLUGIN OR PARTICLEHOLD_BUILD_CHECK)
         GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(JUCE)
+    # The panel's fonts (both under the SIL Open Font License, as in Anamnesis), built into the plugin and the check.
+    juce_add_binary_data(PhFonts
+        HEADER_NAME PhFontData.h
+        NAMESPACE PhFontData
+        SOURCES
+            plugin/Fonts/SpaceGrotesk-Regular.ttf
+            plugin/Fonts/Marcellus-Regular.ttf)
+    set_target_properties(PhFonts PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
     if(PARTICLEHOLD_BUILD_PLUGIN)
         add_subdirectory(plugin)
     endif()

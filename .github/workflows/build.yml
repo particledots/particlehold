@@ -81,6 +81,7 @@ jobs:
             exit 1
           fi
           echo "::notice::PLUGIN-CHECK: $(grep -h 'plugin checks:' plugin-check.log | head -n 1)"
+          grep -hE '^(title|texts|drawing|old projects|control list):' plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
           grep -h 'stuck-gate' plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
           BIN=$(find build-check -type f -name particleholdCheck -perm -u+x | head -n 1)
           "$BIN" --snapshot window-pictures > /dev/null 2>&1 || echo "::warning::PLUGIN-CHECK: could not draw the window pictures"
@@ -143,6 +144,12 @@ jobs:
             || { echo "::error::UNIVERSAL: the AU is not universal"; exit 1; }
           echo "::notice::UNIVERSAL: $(lipo -archs "${{ steps.find.outputs.au }}/Contents/MacOS/particlehold")"
 
+      - name: Check the name Logic shows
+        run: |
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print :AudioComponents:0:name' "${{ steps.find.outputs.au }}/Contents/Info.plist")
+          [ "$NAME" = "particledots: Tyche RVG" ] || { echo "::error::NAME: the AU is called $NAME"; exit 1; }
+          echo "::notice::NAME: $NAME"
+
       - name: Sign (ad-hoc, so Apple Silicon Macs will load it)
         run: |
           codesign --force --deep --sign - "${{ steps.find.outputs.au }}"
@@ -203,48 +210,50 @@ jobs:
           cp auval.log particlehold-macOS/auval.log 2>/dev/null || true
           cp pluginval-AU.log pluginval-VST3.log particlehold-macOS/ 2>/dev/null || true
           cat > particlehold-macOS/INSTALL.txt <<'TXT'
-          PARTICLEHOLD 0.1.0: install and set up
+          TYCHE RVG 0.2.0: install and set up
+          (Tyche RVG is the new name of particlehold. The file is still called particlehold.component, so installing
+          it replaces the old one. Saved projects keep their settings.)
 
           INSTALL (once per Mac)
           1. Unzip.
           2. Open Terminal and run:   xattr -dr com.apple.quarantine ~/Downloads/particlehold-macOS/*
              (adjust the path if you unzipped elsewhere; this clears the "downloaded from internet" block)
           3. Double-click Install-Unofficial-Plugin.command in this folder. It asks for your Mac password once and
-             installs the Audio Unit (particlehold.component) for all users. It does not install the VST3.
-          4. Open Logic. If particlehold is missing: Settings > Plug-in Manager, select particlehold,
+             installs the Audio Unit (particlehold.component, which Logic shows as Tyche RVG) for all users. It does not install the VST3.
+          4. Open Logic. If Tyche RVG is missing: Settings > Plug-in Manager, select Tyche RVG,
              Reset & Rescan Selection.
 
           FIRST TRY (no mapper needed)
           5. Make a Software Instrument track. Click an empty MIDI FX slot (above the instrument):
-             Audio Units > particledots > particlehold. Play: your notes sound as normal, and each new note takes a
-             new random value. The panel shows it (the scope, the big light and the number), and the Signal and Clock
-             lights flash.
+             Audio Units > particledots > Tyche RVG. Play: your notes sound as normal, and each new note takes a
+             new random value. The panel shows it (the trace, the + or - lamp and the number), and the Signal and Clock
+             lamps light.
 
           THE MAPPER (once per Mac)
-          Logic has no CV, so particlehold sends its values as MIDI CC, and a Scripter script turns them into knob moves.
-          6. On that track, in the MIDI FX slot below particlehold: Scripter.
+          Logic has no CV, so Tyche RVG sends its values as MIDI CC, and a Scripter script turns them into knob moves.
+          6. On that track, in the MIDI FX slot below Tyche RVG: Scripter.
           7. In Scripter, click "Open Script in Editor". Select everything in the editor and delete it.
-          8. Open "particlehold Mapper (paste into Scripter).txt" from this folder, select all, copy, paste it into the
+          8. Open "Tyche RVG Mapper (paste into Scripter).txt" from this folder, select all, copy, paste it into the
              Script Editor, click "Run Script", and close the editor.
-          9. In Scripter's preset menu (top of its window) choose "Save As..." and call it particlehold Mapper.
-             From now on "particlehold Mapper" is in Scripter's preset menu on this Mac.
+          9. In Scripter's preset menu (top of its window) choose "Save As..." and call it Tyche RVG Mapper.
+             From now on "Tyche RVG Mapper" is in Scripter's preset menu on this Mac.
 
           EACH TRACK
-          10. MIDI FX slot: particlehold. A slot below it: Scripter with the particlehold Mapper preset.
+          10. MIDI FX slot: Tyche RVG. A slot below it: Scripter with the Tyche RVG Mapper preset.
           11. In Scripter: set "Lane 1 source" to Signal. Open "Lane 1 target", choose "Learn plug-in parameter",
-              then move once the knob you want particlehold to move (for example the instrument's filter cutoff).
+              then move once the knob you want Tyche RVG to move (for example the instrument's filter cutoff).
           12. "Lane 1 min %" and "Lane 1 max %" set how far that knob sweeps (max below min turns it upside down).
               With the rectifier off, 0 V is the middle of that sweep: values go both ways from it. With the
               rectifier on, 0 V is Min: values only go up from it.
           Up to 8 lanes per Scripter; for more, add a second Scripter with the same preset below the first.
           13. Noise as a lane source follows the white noise (switch the Noise output on first). Clock as a lane
               source jumps the knob from Min to Max while the clock is high (it needs "Send as" on CC or Both).
-          particlehold's CC (channel 13: CC 75, 76, 77, 78 and 79) stops at the mapper; your notes and everything
+          Tyche RVG's CC (channel 13: CC 75, 76, 77, 78 and 79) stops at the mapper; your notes and everything
           else pass through.
 
           SHARING A TRACK WITH BRYN, HILLSIDE, OGDOAD AND STRANGE DRIFT
           Each mapper only takes its own plugin's CC. Put the plugins first and all the mappers below them, in any
-          order. particlehold only hears what comes from above it: put it below a plugin whose output you want to
+          order. Tyche RVG only hears what comes from above it: put it below a plugin whose output you want to
           sample (Source CC, for example CC 20 for Ogdoad's LFO 1, or CC 80 for Bryn's Function), always above the
           mappers. Trigger notes from a plugin above (Ogdoad's, Bryn's gates with Send as Note) clock it too.
 
@@ -269,14 +278,14 @@ jobs:
           - Glides of about 50 ms or longer move a knob smoothly; every new value without a slew arrives exactly,
             up to the fastest clock (40 Hz).
           TXT
-          cp "tools/mapper/particlehold-Mapper.js" "particlehold-macOS/particlehold Mapper (paste into Scripter).txt"
+          cp "tools/mapper/particlehold-Mapper.js" "particlehold-macOS/Tyche RVG Mapper (paste into Scripter).txt"
           # Easy installer for Logic (double-click; same file in every plugin, unchanged)
           cp tools/install/Install-Unofficial-Plugin.command particlehold-macOS/
           chmod +x particlehold-macOS/Install-Unofficial-Plugin.command
           [ -x particlehold-macOS/Install-Unofficial-Plugin.command ] || { echo "::error::PACKAGE missing Install-Unofficial-Plugin.command"; exit 1; }
           [ "$(md5 -q particlehold-macOS/Install-Unofficial-Plugin.command)" = "959ac29d9ae17571e61e8dc21870c93e" ] \
             || { echo "::error::PACKAGE the installer differs from the shared particledots installer"; exit 1; }
-          [ -f "particlehold-macOS/particlehold Mapper (paste into Scripter).txt" ] || { echo "::error::PACKAGE missing the mapper"; exit 1; }
+          [ -f "particlehold-macOS/Tyche RVG Mapper (paste into Scripter).txt" ] || { echo "::error::PACKAGE missing the mapper"; exit 1; }
           grep -q "THE MAPPER" particlehold-macOS/INSTALL.txt || { echo "::error::PACKAGE INSTALL.txt has no mapper steps"; exit 1; }
           ditto -c -k --keepParent particlehold-macOS particlehold-macOS.zip
           ls -l particlehold-macOS particlehold-macOS.zip

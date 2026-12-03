@@ -107,7 +107,7 @@ const gateWant = (p, min, max) => dedupe(p.map(e => e.value === 127 ? max : min)
     expect(new Set(names).size === names.length, "setting names are unique");
     expect(params.filter(p => p.type === "target").length === 8, "8 Learn targets");
     expect(params.every(p => ["lin", "menu", "target"].includes(p.type)), "only setting types Scripter knows");
-    expect(params[0].name === "particlehold MIDI channel" && params[0].defaultValue === 13, "channel setting, 13 by default");
+    expect(params[0].name === "Tyche RVG MIDI channel" && params[0].defaultValue === 13, "channel setting, 13 by default");
     const src = params.find(p => p.name === "Lane 1 source").valueStrings;
     expect(src.join() === "Off,Signal,Noise,Clock", "Source menu in its fixed order");
     expect(src.every(x => /^[ -~]+$/.test(x)) && /^[\x09\x0a\x0d -~]*$/.test(scriptText), "plain characters only (safe to paste)");
@@ -205,7 +205,7 @@ for (const viaParameterChanged of [true, false]) {
 {
     const d = readDump(10, 7);
     expect(d.events.every(e => e.channel === 7) && d.events.length > 100, "out channel 7: the engine sends on channel 7");
-    const s = makeScripter(scriptText, { "particlehold MIDI channel": 7, "Lane 1 source": 1 }, true);
+    const s = makeScripter(scriptText, { "Tyche RVG MIDI channel": 7, "Lane 1 source": 1 }, true);
     const { ControlChange } = s.sandbox;
     for (const e of events.slice(0, 400)) s.sandbox.HandleMIDI(new ControlChange({ channel: CH, number: e.cc, value: e.value }));
     expect(s.out.targets.length === 0 && s.out.passed.length === 400, "channel 7 set: channel 13 CC is left alone");
@@ -214,7 +214,7 @@ for (const viaParameterChanged of [true, false]) {
 }
 
 // ---- 6. Sharing a track with Bryn, Hillside, Ogdoad and Strange Drift: the five mappers chained, in all 120 orders ------
-//         Also with particlehold on channel 16 (the same as Hillside and Ogdoad): the numbers never overlap.
+//         Also with Tyche RVG on channel 16 (the same as Hillside and Ogdoad): the numbers never overlap.
 for (const phChannel of [CH, 16]) {
     // particlehold's real stream, with stand-in Bryn (channel 14: Function = CC 80 + 81, EOC = CC 90), Hillside (channel
     // 16: Envelope = CC 3 + 35, Gate A = CC 85), Ogdoad (channel 16: LFO 1 = CC 20 + 52, trig = CC 102) and Strange
@@ -238,14 +238,14 @@ for (const phChannel of [CH, 16]) {
     const lastBr = lastOf(14, 81), lastOg = lastOf(16, 52), lastSd = lastOf(15, 113), lastHs = lastOf(16, 35);
     const carry = (to, ev) => new to.sandbox[ev.constructor.name](Object.assign({}, ev));
     const kinds = {
-        P: { text: scriptText,   settings: { "particlehold MIDI channel": phChannel, "Lane 1 source": 1, "Lane 2 source": 3, "Lane 3 source": 2 } },
+        P: { text: scriptText,   settings: { "Tyche RVG MIDI channel": phChannel, "Lane 1 source": 1, "Lane 2 source": 3, "Lane 3 source": 2 } },
         B: { text: brynText,     settings: { "Lane 1 source": 1, "Lane 2 source": 4 } },
         H: { text: hillsideText, settings: { "Lane 1 source": 1, "Lane 2 source": 3 } },
         O: { text: ogdoadText,   settings: { "Lane 1 source": 1, "Lane 2 source": 17 } },
         S: { text: driftText,    settings: { "Lane 1 source": 1 } },
     };
     const perms = a => a.length <= 1 ? [a] : a.flatMap((x, i) => perms(a.slice(0, i).concat(a.slice(i + 1))).map(p => [x].concat(p)));
-    const names = { P: "particlehold", B: "Bryn", H: "Hillside", O: "Ogdoad", S: "Strange Drift" };
+    const names = { P: "Tyche RVG", B: "Bryn", H: "Hillside", O: "Ogdoad", S: "Strange Drift" };
     let orders = 0, good = 0;
     for (const order of perms(["P", "B", "H", "O", "S"])) {
         const instrument = [];
@@ -262,11 +262,11 @@ for (const phChannel of [CH, 16]) {
         first.sandbox.HandleMIDI(new first.sandbox.NoteOn({ pitch: 50 }));
         const p1 = lane(made.P, 1), p2 = lane(made.P, 2), p3 = lane(made.P, 3), b1 = lane(made.B, 1), b2 = lane(made.B, 2);
         const h1 = lane(made.H, 1), h2 = lane(made.H, 2), o1 = lane(made.O, 1), o2 = lane(made.O, 2), s1 = lane(made.S, 1);
-        const tag = " (order " + order.map(c => names[c]).join(", ") + " Mapper; particlehold on channel " + phChannel + ")";
+        const tag = " (order " + order.map(c => names[c]).join(", ") + " Mapper; Tyche RVG on channel " + phChannel + ")";
         const ok = [
-            [eq(p1, dedupe(truth)), "particlehold Signal lane follows Signal exactly"],
-            [eq(p2, gateWant(pulsesOf(79), 0, 1)), "particlehold Clock lane follows the Clock"],
-            [eq(p3, dedupe(noiseTruth)), "particlehold Noise lane follows Noise exactly"],
+            [eq(p1, dedupe(truth)), "Tyche RVG Signal lane follows Signal exactly"],
+            [eq(p2, gateWant(pulsesOf(79), 0, 1)), "Tyche RVG Clock lane follows the Clock"],
+            [eq(p3, dedupe(noiseTruth)), "Tyche RVG Noise lane follows Noise exactly"],
             [near(b1[b1.length - 1], lastBr) && b1.length > 100 && b2.length > 4, "Bryn lanes follow Bryn's stream"],
             [near(h1[h1.length - 1], lastHs) && h1.length > 100 && h2.length > 4, "Hillside lanes follow Hillside's stream"],
             [near(o1[o1.length - 1], lastOg) && o1.length > 100 && o2.length > 4, "Ogdoad lanes follow Ogdoad's stream"],
@@ -277,7 +277,7 @@ for (const phChannel of [CH, 16]) {
         for (const [cond, what] of ok) { expect(cond, what + tag); all = all && cond; }
         orders++; good += all ? 1 : 0;
     }
-    console.log("sharing a track: " + good + " of " + orders + " mapper orders correct (particlehold on channel " + phChannel + ")");
+    console.log("sharing a track: " + good + " of " + orders + " mapper orders correct (Tyche RVG on channel " + phChannel + ")");
 }
 
 if (failures === 0) console.log("mapper tests: " + checks + " checks passed");

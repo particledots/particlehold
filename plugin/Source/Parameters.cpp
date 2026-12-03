@@ -35,7 +35,7 @@ juce::String ccName (int n)
         case 3: name = "Hillside envelope"; break;  case 4: name = "foot"; break;      case 7: name = "volume"; break;
         case 9: name = "Hillside linear"; break;    case 10: name = "pan"; break;      case 11: name = "expression"; break;
         case 64: name = "sustain"; break;       case 74: name = "brightness"; break;
-        case 75: name = "particlehold Signal"; break;  case 77: name = "particlehold Noise"; break;
+        case 75: name = "Tyche RVG Signal"; break;  case 77: name = "Tyche RVG Noise"; break;
         case 80: name = "Bryn Function"; break;
         default: break;
     }

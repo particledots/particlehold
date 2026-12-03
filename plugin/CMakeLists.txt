@@ -1,4 +1,5 @@
-# The particlehold plugin wrapper: what Logic sees (an AU MIDI effect, type aumi), the controls and the panel.
+# The Tyche RVG plugin wrapper (called particlehold until 0.1.0; the file names, target, bundle id and codes keep that name)
+#: what Logic sees (an AU MIDI effect, type aumi), the controls and the panel.
 # The sample and hold, clock, noise, slew and the CC stream live in ../engine.
 #
 # The identifiers below were chosen once, for the first build (0.1.0), and must never change (Logic finds saved
@@ -12,7 +13,7 @@ juce_add_plugin(particlehold
     PLUGIN_CODE                 Phld
     FORMATS                     AU VST3
     PRODUCT_NAME                "particlehold"
-    PLUGIN_NAME                 "particlehold"
+    PLUGIN_NAME                 "Tyche RVG"
     DESCRIPTION                 "Sample and hold as MIDI CC (inspired by the Instruo tagh; not affiliated)"
     IS_SYNTH                    FALSE
     IS_MIDI_EFFECT              TRUE
@@ -31,6 +32,8 @@ target_sources(particlehold PRIVATE
     Source/PluginEditor.h
     Source/PluginEditor.cpp
     Source/Style.h
+    Source/Controls.h
+    Source/Controls.cpp
 )
 
 target_compile_definitions(particlehold PUBLIC
@@ -42,6 +45,7 @@ target_compile_definitions(particlehold PUBLIC
 target_link_libraries(particlehold
     PRIVATE
         particlehold_engine
+        PhFonts
         juce::juce_audio_processors
         juce::juce_gui_basics
     PUBLIC

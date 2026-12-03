@@ -1,6 +1,7 @@
-// particlehold Mapper, for Logic's Scripter (MIDI FX). Version 0.1.0.
+// Tyche RVG Mapper, for Logic's Scripter (MIDI FX). Version 0.2.0. (Tyche RVG was called particlehold in 0.1.0;
+// the 0.1.0 mapper still works with it: the MIDI numbers are the same.)
 //
-// particlehold sends its outputs as MIDI CC on MIDI channel 13 (unless you changed it):
+// Tyche RVG sends its outputs as MIDI CC on MIDI channel 13 (unless you changed it):
 //   Signal   CC 75 (coarse) + CC 76 (fine)   the held value (0 V is the middle, or the bottom with the rectifier on)
 //   Noise    CC 77 (coarse) + CC 78 (fine)   the white noise, a new value every few milliseconds
 //   Clock    CC 79   (127 while the clock is high, then 0)
@@ -8,22 +9,22 @@
 // an audio effect).
 //
 // Setup, once per Mac (and again after each new version of this script):
-//   Add Scripter in a MIDI FX slot below particlehold, click "Open Script in Editor", delete everything, paste this
+//   Add Scripter in a MIDI FX slot below Tyche RVG, click "Open Script in Editor", delete everything, paste this
 //   whole file, click "Run Script", close the editor, and in Scripter's preset menu choose "Save As..." and call it
-//   "particlehold Mapper". From then on it is in Scripter's preset menu.
+//   "Tyche RVG Mapper". From then on it is in Scripter's preset menu.
 // Per track:
-//   particlehold in a MIDI FX slot, Scripter with the "particlehold Mapper" preset in a slot below it.
+//   Tyche RVG in a MIDI FX slot, Scripter with the "Tyche RVG Mapper" preset in a slot below it.
 //   For each lane you want: pick a Source, open its Target menu, choose "Learn plug-in parameter" and move the knob
 //   you want to modulate. Min and Max set the range the knob will sweep (Max below Min turns it upside down).
 //   The Clock source jumps the knob from Min to Max while the clock is high. Need more than 8 lanes? Add a second
 //   Scripter with the same preset below the first.
 //
-// particlehold's CC messages stop here, so they never reach the instrument. Everything else passes through unchanged:
-// your notes (and particlehold's Clock note), and Bryn's, Hillside's, Ogdoad's and Strange Drift's CC, so their
+// Tyche RVG's CC messages stop here, so they never reach the instrument. Everything else passes through unchanged:
+// your notes (and Tyche RVG's Clock note), and Bryn's, Hillside's, Ogdoad's and Strange Drift's CC, so their
 // mappers can sit on the same track. With all five: the plugins first, then their mappers in any order.
 
 var PluginParameters = [
-    { name: "particlehold MIDI channel", type: "lin", minValue: 1, maxValue: 16, numberOfSteps: 15, defaultValue: 13 }
+    { name: "Tyche RVG MIDI channel", type: "lin", minValue: 1, maxValue: 16, numberOfSteps: 15, defaultValue: 13 }
 ];
 
 var LANES = 8;
@@ -37,7 +38,7 @@ for (var lane = 1; lane <= LANES; lane++) {
     PluginParameters.push({ name: "Lane " + lane + " max %", type: "lin", minValue: 0, maxValue: 100, numberOfSteps: 1000, defaultValue: 100 });
 }
 
-// particlehold's CC numbers: which Source each belongs to.
+// Tyche RVG's CC numbers: which Source each belongs to.
 var COARSE_OF = [];   // coarse CC number -> source
 var FINE_OF = [];     // fine CC number -> source
 var GATE_OF = [];     // on/off CC number -> source
@@ -56,7 +57,7 @@ for (var i = 0; i < LANES; i++) {
 }
 
 function readAll() {
-    channel = Math.round(GetParameter("particlehold MIDI channel"));
+    channel = Math.round(GetParameter("Tyche RVG MIDI channel"));
     for (var i = 0; i < LANES; i++) {
         laneSource[i] = Math.round(GetParameter("Lane " + (i + 1) + " source"));
         laneMin[i] = GetParameter("Lane " + (i + 1) + " min %") / 100;

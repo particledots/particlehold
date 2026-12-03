@@ -9,6 +9,7 @@ target_sources(particleholdCheck PRIVATE
     ../plugin/Source/Parameters.cpp
     ../plugin/Source/PluginProcessor.cpp
     ../plugin/Source/PluginEditor.cpp
+    ../plugin/Source/Controls.cpp
 )
 
 target_include_directories(particleholdCheck PRIVATE ../plugin/Source)
@@ -20,13 +21,14 @@ target_compile_definitions(particleholdCheck PRIVATE
     JUCE_JACK=0
     JUCE_MODAL_LOOPS_PERMITTED=0
     PARTICLEHOLD_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
-    JucePlugin_Name="particlehold"
+    JucePlugin_Name="Tyche RVG"
     JucePlugin_VersionString="${PROJECT_VERSION}"
 )
 
 target_link_libraries(particleholdCheck
     PRIVATE
         particlehold_engine
+        PhFonts
         juce::juce_audio_processors
         juce::juce_gui_basics
     PUBLIC

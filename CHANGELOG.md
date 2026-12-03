@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (built 2026-12-03, waiting for its test in Logic)
+
+- New name: **Tyche RVG** (was particlehold). Codes, bundle id, file names, controls and MIDI numbers unchanged.
+- New look: the "gold sections" look of Anamnesis 0.3.1, as in the approved mock-up (2026-12-03). The window is
+  780 x 600 at 100% (was 780 x 470). Clock is now three lamps instead of a menu. Amber is gone: the + and - lamps show
+  which side of 0 V the value is.
+- The mapper's wording and its channel setting's name say Tyche RVG (the 0.1.0 mapper still works).
+- Checks added: the title inside its area at every window size (also in the drawn pixels), every text fits, the live
+  update lighter than drawing the whole panel, the name inside the built Audio Unit; golden list and state for 0.2.0.
+
 ## 0.1.0 (finished, 2026-11-22)
 
 - Tested in Logic on both Macs (Apple Silicon M4 and Intel), all 9 steps worked as described: install, notes and

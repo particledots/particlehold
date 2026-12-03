@@ -1,4 +1,7 @@
-# particlehold
+# Tyche RVG
+
+Called **particlehold** until 0.1.0. The repo, the file names (`particlehold.component`), the bundle id and the codes
+keep that name, so saved projects keep finding it and installing replaces the old version.
 
 An original AU MIDI effect for Logic Pro: a sample and hold. Notes (or its own clock) in; the held value, the white
 noise and the clock out as MIDI CC, which a Scripter mapper moves onto any knob on the same track. Inspired by the
@@ -6,12 +9,13 @@ Instruō tágh (legacy version), a sample and hold module. It is not a copy, con
 not affiliated with Instruō. The tágh is an analog module with no published firmware; its manual was used only to
 understand what the controls do. The maths is our own. It follows Bryn and reuses its engine.
 
-Status: **version 0.1.0, finished.** Tested in Logic on 2026-11-22 on both Macs (Apple Silicon M4 and Intel): every
-step of the test worked as described. One milestone was enough.
+Status: **version 0.2.0, built, waiting for its test in Logic** (the new name and the new look; nothing it does has
+changed). Version 0.1.0 was tested in Logic on 2026-11-22 on both Macs (Apple Silicon M4 and Intel): every step of
+the test worked as described.
 
 ## What it does
 
-Put particlehold in a **MIDI FX slot** above any instrument. Your notes sound as normal; each new note also takes a
+Put Tyche RVG in a **MIDI FX slot** above any instrument. Your notes sound as normal; each new note also takes a
 new value and holds it, the panel shows it, and it goes out as MIDI CC. Defaults: Sample and hold, Clock Notes,
 Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal and Clock on, Noise off, Send as CC.
 
@@ -25,7 +29,7 @@ Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal a
   - *CC*: the controller chosen in the **Source CC** menu (1, the mod wheel, by default), from any channel. A
     controller's middle (64) counts as 0 V. If the number is the first half of a 14-bit pair (CC 0-31 with 32-63, or
     the particledots pairs: Bryn's 80 / 81, Strange Drift's 106-112 / 113-119), the second half is read too, so a
-    plugin sitting above particlehold is sampled at full detail.
+    plugin sitting above Tyche RVG is sampled at full detail.
   - *Aftertouch* (channel or polyphonic, the latest of either), *Pitch bend*, *Velocity* (of the latest note).
 - **Level** (0 to 100%): scales the input towards 0 V. At 100% with the rectifier off a sampled controller comes out
   at exactly the value it went in.
@@ -51,11 +55,22 @@ Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal a
   - *Clock*: high while the clock is high, at least 20 ms (back-to-back notes merge into one longer gate).
     **Send as**: *CC* (127 while high, then 0; for the mapper), *Note* (C2, velocity 100, released when it falls;
     plays the instrument, for example a drum pad) or *Both*, on the MIDI out channel.
-- **The panel** shows, live: the last 4 seconds (the input in grey, the output in white above 0 V and amber below, a dot
-  at each sample moment); the present value as the module's LED (white above 0 V, amber below, brighter further out)
-  with the number and *holding / tracking / gliding*; the clock and track lights; each output's level bar and light.
-- **Resizing**: drag the bottom-right corner; 80% to 200% (624 x 376 to 1560 x 940), proportions locked, size saved
+- **The panel** shows, live: the last 4 seconds (the input faint, the output cream, a gold ring at each sample
+  moment); the present value with its + and - lamps (brighter further from 0 V), the number and *holding / tracking /
+  gliding*; the clock and track lamps; each output's level bar and lamp. See *The panel* below.
+- **Resizing**: drag the bottom-right corner; 80% to 200% (624 x 480 to 1560 x 1200), proportions locked, size saved
   with the project.
+
+## The panel (0.2.0)
+
+The particledots "gold sections" look, taken from Anamnesis 0.3.1: black, gold hairline frames, cream knob caps in
+gold range arcs, spaced capitals, the title in Marcellus between two ornament lines, and blue lamps as the only colour
+(meaning on or chosen). Sections: **Output** (the last 4 seconds and the present value), **Input** (Source, Source CC,
+Level, Rectifier), **Hold** (Mode, Slew), **Clock** (Clock, Rate, Range, Trigger), **Outputs** (the three switches,
+Send as); the MIDI out channel is top right. Flow lines: Input and Clock into Hold, Hold to the trace and to the Signal
+output, Clock to the Clock output. The Noise output has none: it is the raw noise. A controller name too long for the
+Source CC box is written under it. The fixed artwork is drawn once into a stored picture; only the live areas are
+redrawn up to 30 times a second. Fonts: Space Grotesk and Marcellus (SIL Open Font License, in `plugin/Fonts/`).
 
 ## Notes and the clock
 
@@ -100,16 +115,16 @@ completely without a job is taken by those four; CC 75-79 are the next best: MID
 and only suggests uses for 75-78 (decay, vibrato rate, depth, delay); 79 has none. The mapper stops them before the
 instrument. The pairs are direct pairs (75 / 76, 77 / 78), as Bryn's 80 / 81.
 
-The **particlehold Mapper** (a Scripter script, in the download as `particlehold Mapper (paste into Scripter).txt`,
+The **Tyche RVG Mapper** (a Scripter script, in the download as `Tyche RVG Mapper (paste into Scripter).txt`,
 source in `tools/mapper/particlehold-Mapper.js`) sits in a MIDI FX slot below particlehold. It has 8 lanes; each lane
 has a Source (Off, Signal, Noise, Clock), a Target (Logic's *Learn plug-in parameter*), and Min % / Max %. It moves the
-learnt knob on any plugin below it on the same channel strip and stops particlehold's CC from reaching the instrument;
+learnt knob on any plugin below it on the same channel strip and stops Tyche RVG's CC from reaching the instrument;
 everything else passes through, the other four plugins' CC included. The Clock source jumps the knob from Min to Max
 while high (Send as CC or Both). With the rectifier off, 0 V sits in the middle of Min..Max; with it on, at Min.
 `INSTALL.txt` in the download has the steps.
 
 **With Bryn, Hillside, Ogdoad and Strange Drift on the same track:** the plugins first, then the mappers in any order.
-particlehold only hears what comes from above it, so to sample another plugin's output put particlehold below it and
+Tyche RVG only hears what comes from above it, so to sample another plugin's output put Tyche RVG below it and
 choose that CC as the Source (CC 20 is Ogdoad's LFO 1: the manual's "Track & Hold Synth Voice" patch). Trigger notes
 from a plugin above (Ogdoad's, or Bryn's gates with Send as Note) clock it too (the manual's "West Coast Synth Voice").
 
@@ -184,15 +199,16 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
 - **Mapper test**: the real mapper script in a stand-in for Scripter, fed by the engine's real MIDI stream: Signal and
   Noise lanes value for value, Min / Max, upside down, 14-bit detail, the Clock source following the real Clock stream
   (and the Clock note passing to the instrument in Note and Both), Off lanes, the channel setting, notes and everyone
-  else's CC passing, and the five mappers (particlehold, Bryn, Hillside, Ogdoad, Strange Drift) chained in all 120
-  orders, with particlehold on its own channel and on Hillside's and Ogdoad's.
+  else's CC passing, and the five mappers (Tyche RVG, Bryn, Hillside, Ogdoad, Strange Drift) chained in all 120
+  orders, with Tyche RVG on its own channel and on Hillside's and Ogdoad's.
 - **Plugin-layer check** (`particleholdCheck`): golden control list and saved state; MIDI-effect flags, no audio buses,
   no latency, the defaults; the MIDI path (everything passes unchanged and in order, channel 13, 0 V at the start, a new
   value and the Clock at the note's sample, velocity 0, 0- and 1-sample blocks, another out channel, Note and Both, the
   internal clock without notes, every source read from real MIDI); automation of every control with and without a held
   note; transport stop, reset, releaseResources, prepareToPlay, All Notes Off, bypass and a pause in Logic's calls while
   tracking, with the Clock as CC and as notes; the internal clock after a stop; two stuck-note fuzzes through the real
-  plugin (one with bypass); the panel (design size, every control live and moving only its own parameter, the texts
+  plugin (one with bypass); the look (the title inside its area at every window size, every text fitting, the live update lighter than
+  drawing the whole panel); the panel (design size, every control live and moving only its own parameter, the texts
   under the knobs, the Trigger button, the clock and track lights, the output lights, the scope, resizing limits, saved
   size). The run uploads pictures of the window (artifact **particlehold-window-pictures**).
 - **macOS build**: universal binary (Apple Silicon + Intel), ad-hoc signing, Apple's `auval -v aumi Phld Pdot`,
@@ -205,14 +221,14 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
 2. At the bottom, under **Artifacts**, download **particlehold-macOS** and unzip it (twice: the download is a zip
    containing `particlehold-macOS.zip`).
 3. Inside the `particlehold-macOS` folder are `particlehold.component`, `particlehold.vst3`, `INSTALL.txt`,
-   `auval.log`, the pluginval logs, `particlehold Mapper (paste into Scripter).txt` and
+   `auval.log`, the pluginval logs, `Tyche RVG Mapper (paste into Scripter).txt` and
    `Install-Unofficial-Plugin.command`.
 4. In Terminal, once, clear the download block: `xattr -dr com.apple.quarantine ~/Downloads/particlehold-macOS/*`
    (adjust the path if you unzipped elsewhere).
 5. **Easy install (Logic, Audio Unit):** double-click `Install-Unofficial-Plugin.command`. It asks for your Mac
    password once, installs the AU for all users and restarts the AU registrar.
 6. In Logic it is a MIDI effect: MIDI FX slot of a Software Instrument track, **Audio Units > particledots >
-   particlehold**.
+   Tyche RVG**.
 
 ## Fixed names
 

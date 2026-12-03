@@ -1,31 +1,21 @@
-// The particlehold window, as approved in the draft (2026-11-22). Built the same way as Bryn's window.
-//   left:  the scope (the last 4 s: the input in grey, the output in white above 0 V and amber below, a dot at each
-//          sample moment); the signal controls (Source, Source CC, Level, Rectifier, Slew); the clock controls
-//          (Clock, Rate, Range, the round Trigger button);
-//   right: the Mode switch (Sample and hold | Hold and track); the present value (the module's LED: white above 0 V,
-//          amber below, brighter further out) with "holding / tracking / gliding" and the clock and track lights;
-//          the outputs (Signal, Noise, Clock) with their switches, numbers, level bars and lights; Send as;
-//   top:   the name and the MIDI out channel; bottom right: the version.
-// The panel is laid out at 780 x 470 and scaled to the window (80% to 200%, proportions locked).
+// The Tyche RVG panel, laid out at 780 x 600 units as in the approved draft (2026-12-03, the gold "sections" look) and
+// scaled to the window (80% to 200%, proportions locked).
+//   top:     PARTICLEDOTS, the title, the MIDI out channel;
+//   OUTPUT:  the scope (the last 4 s: the input faint, the output cream, a gold ring at each sample moment); the
+//            present value with its + and - lamps (brighter further from 0 V), "holding / tracking / gliding" and the
+//            clock and track lamps;
+//   INPUT:   Source, Source CC, Level, Rectifier;     HOLD: Mode, Slew;
+//   CLOCK:   Clock, Rate, Range, Trigger;             OUTPUTS: the three switches, numbers, bars, lamps, Send as.
+// Gold flow lines: Input and Clock into Hold, Hold to the scope and to the Signal output, Clock to the Clock output.
+//
+// Drawing is split in two (as Anamnesis): the fixed artwork is a child component drawn once into a stored picture;
+// 30 times a second only the live areas are redrawn.
 
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
-#include "Style.h"
-
-class PhLookAndFeel : public juce::LookAndFeel_V4
-{
-public:
-    PhLookAndFeel();
-    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float startAngle, float endAngle, juce::Slider&) override;
-    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
-    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
-    juce::Font getComboBoxFont (juce::ComboBox&) override { return PhStyle::font (12.5f); }
-    juce::Font getPopupMenuFont() override { return PhStyle::font (13.0f); }
-};
-
+#include "Controls.h"
 // The scope: the last 4 seconds of the input and the output.
 class ScopeView : public juce::Component, private juce::Timer
 {
@@ -34,8 +24,8 @@ public:
     ~ScopeView() override { stopTimer(); }
     void paint (juce::Graphics&) override;
 
-    static constexpr int kWidth = 440, kHeight = 180, kPoints = 400;   // 400 points of 10 ms = 4 s
-    float yOf (float value) const { return 170.0f - value * 160.0f; }   // 0..1 to the drawing
+    static constexpr int kWidth = 540, kHeight = 162, kPoints = 400;   // 400 points of 10 ms = 4 s
+    float yOf (float value) const { return 154.0f - value * 128.0f; }   // 0..1 to the drawing
     // For the checks: the newest point drawn (x < 0: nothing yet).
     juce::Point<float> newest() const;
     void refresh() { timerCallback(); }
@@ -89,11 +79,13 @@ private:
     bool pressed = false, lit = false;
 };
 
-// A row of segments for a menu or switch control (Mode, Rectifier, Range, Send as).
+// A menu or switch control shown as choices with lamps: a row in a gold pill (Rectifier, Range, Send as) or a list
+// (Mode, Clock). The chosen one has a lit blue lamp.
 class Segmented : public juce::Component
 {
 public:
-    Segmented (juce::RangedAudioParameter& p, const juce::StringArray& names);
+    enum class Kind { Pill, List };
+    Segmented (juce::RangedAudioParameter& p, const juce::StringArray& names, Kind kind);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void choose (int index);                        // also used by the checks
@@ -101,6 +93,7 @@ public:
 
 private:
     juce::StringArray names;
+    Kind kind;
     int index = 0;
     juce::ParameterAttachment attachment;
 };
@@ -129,7 +122,7 @@ public:
     explicit OutputLights (ParticleholdProcessor& p);
     ~OutputLights() override { stopTimer(); }
     void paint (juce::Graphics&) override;
-    static constexpr int kRowStep = 36;
+    static constexpr int kTop = 305, kLeft = 728;   // where the panel puts it
     float level (int k) const { return shown[k]; }   // for the checks: 0 = dark
     void refresh() { timerCallback(); }
 
@@ -137,20 +130,24 @@ private:
     void timerCallback() override;
     ParticleholdProcessor& proc;
     float shown[3] {};
-    bool amberSignal = false;
     unsigned seenStarts = 0;
     int hold = 0;
 };
 
-// The whole panel at its design size (780 x 470). The editor below scales it to the window.
+// The whole panel at its design size (780 x 600). The editor below scales it to the window.
 class ParticleholdPanel : public juce::Component, private juce::Timer
 {
 public:
     explicit ParticleholdPanel (ParticleholdProcessor&);
     ~ParticleholdPanel() override;
 
-    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
+
+    // For the offline checks: the fixed artwork layer, and the areas redrawn 30 times a second (panel units).
+    juce::Component& getBackdrop() { return backdrop; }
+    static juce::Array<juce::Rectangle<int>> liveAreas();
+    void refreshTexts() { timerCallback(); }
 
     // For the offline checks: every control and the parameter it moves.
     struct ControlInfo { juce::Component* control; juce::String paramId; };
@@ -162,22 +159,31 @@ public:
     Segmented& getModeSwitch() { return modeSwitch; }
     juce::String labelFor (const char* id) const;   // the text under a knob or switch ("level 100%", "rate 0.45 Hz")
 
-    static constexpr int kWidth = 780, kHeight = 470;
-    static constexpr int kRowY[3] = { 236, 272, 308 };   // Signal, Noise, Clock
+    static constexpr int kWidth = 780, kHeight = 600;
+    static constexpr int kRowY[3] = { 320, 392, 480 };   // Signal, Noise, Clock
 
 private:
+    struct Backdrop : public juce::Component
+    {
+        explicit Backdrop (ParticleholdPanel& p) : owner (p) {}
+        void paint (juce::Graphics& g) override { owner.paintBackdrop (g); }
+        ParticleholdPanel& owner;
+    };
+
     void timerCallback() override;
+    void paintBackdrop (juce::Graphics&);
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
     ParticleholdProcessor& proc;
     PhLookAndFeel lnf;
+    Backdrop backdrop { *this };
 
     ScopeView scope;
-    juce::ComboBox sourceBox, sourceCcBox, clockBox, channelBox;
+    juce::ComboBox sourceBox, sourceCcBox, channelBox;
     juce::Slider levelKnob, slewKnob, rateKnob;
-    Segmented rectifySwitch, rangeSwitch, modeSwitch, sendAs;
+    Segmented rectifySwitch, rangeSwitch, modeSwitch, clockSwitch, sendAs;
     TriggerButton triggerButton;
     NowView now;
     juce::ToggleButton outOn[3];
@@ -185,7 +191,7 @@ private:
     OutputLights outputLights;
 
     std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt;
-    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, clockAtt, channelAtt;
+    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt;
     std::unique_ptr<ButtonAttachment> outOnAtt[3];
     juce::String shownLabels;
 

@@ -21,6 +21,8 @@
 //   8. The panel: opens at its design size, draws, resizes between 80% and 200% with locked proportions, every
 //      control inside the window and moving only its own parameter, the Trigger button samples, the lights and the
 //      scope follow the engine. --snapshot <folder> writes pictures of it.
+//   9. The look: the title inside its area at every window size (also in the drawn pixels), every text fits.
+//  10. Drawing cost: the 30-times-a-second update is lighter than drawing the whole panel.
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -47,7 +49,7 @@ static int checks = 0, failures = 0;
     } while (0)
 
 static constexpr int kNumControls = 15;
-static const char* const kVersions[] = { "0.1.0" };   // every version that shipped a golden list and state
+static const char* const kVersions[] = { "0.1.0", "0.2.0" };   // every version that shipped a golden list and state
 static constexpr int kMiddle = particlehold::kMiddle14;
 
 static std::vector<juce::RangedAudioParameter*> allParams (ParticleholdProcessor& proc)
@@ -298,7 +300,7 @@ static void testFlags()
     CHECK (proc.isMidiEffect() && proc.acceptsMidi() && proc.producesMidi(), "MIDI effect, MIDI in and out");
     CHECK (proc.getBusCount (true) == 0 && proc.getBusCount (false) == 0, "no audio buses (%d in, %d out)", proc.getBusCount (true), proc.getBusCount (false));
     CHECK (proc.getLatencySamples() == 0 && proc.getTailLengthSeconds() <= 0.0, "no latency, no tail");
-    CHECK (proc.getName() == "particlehold", "name");
+    CHECK (proc.getName() == "Tyche RVG", "name");
     CHECK ((int) allParams (proc).size() == kNumControls, "%d controls", (int) allParams (proc).size());
     auto* slew = P (proc, PhParams::slew);
     CHECK (juce::exactlyEqual (slew->convertFrom0to1 (0.0f), 0.0f) && slew->getCurrentValueAsText() == "Off", "Slew: far left is Off, the default");
@@ -811,7 +813,7 @@ static void testPanel()
     ed->setSize (ParticleholdEditor::kWidth * 3 / 2, ParticleholdEditor::kHeight * 3 / 2);
     CHECK (ed->getWidth() == ParticleholdEditor::kWidth * 3 / 2, "panel resizes to 150%%");
     auto* cons = ed->getConstrainer();
-    CHECK (cons != nullptr && cons->getMinimumWidth() == 624 && cons->getMaximumWidth() == 1560 && std::abs (cons->getFixedAspectRatio() - 780.0 / 470.0) < 1e-9,
+    CHECK (cons != nullptr && cons->getMinimumWidth() == 624 && cons->getMaximumWidth() == 1560 && std::abs (cons->getFixedAspectRatio() - 780.0 / 600.0) < 1e-9,
            "size limits 624..1560 wide, proportions locked");
     const int savedWidth = (int) proc.getValueTreeState().state.getProperty (ParticleholdEditor::widthProperty, -1);
     CHECK (savedWidth == ParticleholdEditor::kWidth * 3 / 2, "window size saved with the project (%d)", savedWidth);
@@ -826,6 +828,133 @@ static void testPanel()
     proc2.editorBeingDeleted (ed2.get());
 }
 
+// ------------------------------------------------------------------------------------------------ 9. the look
+
+// The title stays inside its area (measured, and in the drawn pixels) at every window size; every text on the panel
+// fits its room, with every menu choice shown.
+static void testLook()
+{
+    using namespace PhStyle;
+    ParticleholdProcessor proc;
+    prepare (proc);
+    runEmpty (proc, 2);
+    CHECK (proc.getName() == "Tyche RVG", "the plugin's name: %s", proc.getName().toRawUTF8());
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditorAndMakeActive());
+    auto* editor = dynamic_cast<ParticleholdEditor*> (ed.get());
+    if (editor == nullptr) { CHECK (false, "panel opens"); return; }
+    auto& panel = editor->panel;
+    CHECK (panel.getBackdrop().getCachedComponentImage() != nullptr, "the panel's fixed artwork is stored as a picture");
+
+    const float w = widthOf (titleString, titleFont());
+    CHECK (w > 120.0f && w <= titleRight - titleLeft, "title width %.1f fits its area (%.0f)", w, titleRight - titleLeft);
+    std::printf ("title: %.1f of %.0f panel units\n", w, titleRight - titleLeft);
+    int sizes = 0, bad = 0;
+    for (int width = ParticleholdEditor::kMinWidth; width <= ParticleholdEditor::kMaxWidth; width += 39)
+    {
+        ed->setSize (width, ParticleholdEditor::heightForWidth (width));
+        const float s = (float) ed->getWidth() / (float) ParticleholdEditor::kWidth;
+        const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        int inside = 0, spill = 0;
+        for (int y = (int) (10 * s); y < (int) (42 * s); ++y)
+        {
+            auto lit = [&] (int x) { return img.getPixelAt (x, y).getBrightness() > 0.5f; };
+            for (int x = (int) std::ceil (titleLeft * s); x < (int) (titleRight * s); ++x) if (lit (x)) ++inside;
+            for (int x = (int) std::ceil ((ornamentLeftEnd + 1.5f) * s); x < (int) ((titleLeft - 0.5f) * s); ++x) if (lit (x)) ++spill;
+            for (int x = (int) std::ceil ((titleRight + 0.5f) * s); x < (int) ((ornamentRightStart - 1.5f) * s); ++x) if (lit (x)) ++spill;
+        }
+        ++sizes;
+        if (! (inside > 100 && spill == 0)) { ++bad; std::printf ("  title at width %d: %d lit inside, %d outside\n", width, inside, spill); }
+    }
+    CHECK (bad == 0 && sizes >= 25, "title drawn inside its area at %d window sizes (%d wrong)", sizes, bad);
+    ed->setSize (ParticleholdEditor::kWidth, ParticleholdEditor::kHeight);
+
+    std::vector<TextFit> log;
+    int tooWide = 0, drawn = 0;
+    auto look = [&] {
+        log.clear();
+        runEmpty (proc, 2);
+        panel.refreshTexts(); panel.getScope().refresh(); panel.getNow().refresh();
+        panel.getBackdrop().setBufferedToImage (false);
+        fitLog = &log;
+        ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        fitLog = nullptr;
+        panel.getBackdrop().setBufferedToImage (true);
+        for (const auto& t : log)
+        {
+            ++drawn;
+            if (t.width > t.room && ++tooWide < 8) std::printf ("  too wide: \"%s\" %.1f of %.1f\n", t.text.toRawUTF8(), t.width, t.room);
+        }
+    };
+    look();
+    CHECK (log.size() > 40, "the panel's texts are measured (%d)", (int) log.size());
+    setReal (proc, PhParams::source, (float) particlehold::sourceCc);
+    for (int n = 0; n < 128; ++n) { setReal (proc, PhParams::sourceCc, (float) n); look(); }
+    for (int k = 0; k < 5; ++k) { setReal (proc, PhParams::source, (float) k); look(); }
+    for (int ch = 1; ch <= 16; ++ch) { setReal (proc, PhParams::outChannel, (float) ch); look(); }
+    for (int k = 0; k < 3; ++k) { setReal (proc, PhParams::sendAs, (float) k); setReal (proc, PhParams::clock, (float) k); look(); }
+    for (float v : { 0.0f, 5.0f, 9.9f, 99.0f, 999.0f, 8888.0f, 10000.0f }) { setReal (proc, PhParams::slew, v); look(); }
+    for (int r = 0; r < 2; ++r)
+        for (int v = 0; v <= 100; v += 4) { setReal (proc, PhParams::range, (float) r); setReal (proc, PhParams::rate, (float) v); setReal (proc, PhParams::level, (float) v); look(); }
+    setReal (proc, PhParams::mode, 1.0f); setReal (proc, PhParams::rectify, 1.0f); setReal (proc, PhParams::noiseOn, 1.0f);
+    panel.getTriggerButton().press (true); look(); panel.getTriggerButton().press (false);
+    CHECK (tooWide == 0, "every text fits its room (%d drawn, %d too wide)", drawn, tooWide);
+    std::printf ("texts: %d measured, %d too wide\n", drawn, tooWide);
+    proc.editorBeingDeleted (ed.get());
+}
+
+// ------------------------------------------------------------------------------------------------ 10. drawing cost
+
+// The fixed artwork is drawn once into a stored picture; 30 times a second only the live areas are redrawn. Measured
+// against drawing the whole panel every time, with the scope full of noise.
+static void testDrawingCost()
+{
+    ParticleholdProcessor proc;
+    prepare (proc);
+    setReal (proc, PhParams::clock, (float) particlehold::clockInternal);
+    setReal (proc, PhParams::range, 1.0f);
+    setReal (proc, PhParams::rate, 40.0f);
+    setReal (proc, PhParams::noiseOn, 1.0f);
+    runEmpty (proc, 500);
+    for (int width : { 780, 1560 })
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditorAndMakeActive());
+        auto* editor = dynamic_cast<ParticleholdEditor*> (ed.get());
+        if (editor == nullptr) { CHECK (false, "panel opens"); return; }
+        ed->setSize (width, ParticleholdEditor::heightForWidth (width));
+        const float s = (float) ed->getWidth() / (float) ParticleholdEditor::kWidth;
+        juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
+        juce::RectangleList<int> live;
+        for (const auto& a : ParticleholdPanel::liveAreas())
+            live.add (a.toFloat().transformedBy (juce::AffineTransform::scale (s)).getSmallestIntegerContainer());
+        auto timeIt = [&] (bool liveOnly, int n) {
+            double best = 1.0e9;                  // the fastest of five runs: other work on the build machine only adds time
+            for (int run_ = 0; run_ < 5; ++run_)
+            {
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < n; ++i)
+                {
+                    juce::Graphics g (img);
+                    if (liveOnly) g.reduceClipRegion (live);
+                    ed->paintEntireComponent (g, true);
+                }
+                best = juce::jmin (best, (juce::Time::getMillisecondCounterHiRes() - t0) / n);
+            }
+            return best;
+        };
+        auto& backdrop = editor->panel.getBackdrop();
+        backdrop.setBufferedToImage (false);
+        timeIt (false, 2);
+        const double whole = timeIt (false, 12);
+        backdrop.setBufferedToImage (true);
+        timeIt (true, 2);
+        const double tick = timeIt (true, 12);
+        std::printf ("drawing at width %d: live update %.2f ms, whole panel every time %.2f ms\n", width, tick, whole);
+        CHECK (tick < 0.8 * whole, "width %d: the live update (%.2f ms) is lighter than drawing the whole panel (%.2f ms)", width, tick, whole);
+        CHECK (tick < 12.0, "width %d: the live update takes %.2f ms (30 updates a second)", width, tick);
+        proc.editorBeingDeleted (ed.get());
+    }
+}
+
 static void writeSnapshots (const juce::File& dir)
 {
     dir.createDirectory();
@@ -837,7 +966,7 @@ static void writeSnapshots (const juce::File& dir)
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditorAndMakeActive());
         ed->setSize (width, ParticleholdEditor::heightForWidth (width));
         auto& panel = dynamic_cast<ParticleholdEditor*> (ed.get())->panel;
-        panel.getScope().refresh(); panel.getNow().refresh(); panel.getOutputLights().refresh();
+        panel.refreshTexts(); panel.getScope().refresh(); panel.getNow().refresh(); panel.getOutputLights().refresh();
         const auto image = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::PNGImageFormat png;
         juce::FileOutputStream os (dir.getChildFile (name));
@@ -904,6 +1033,8 @@ int main (int argc, char** argv)
     fuzz (777, false);
     fuzz (4242, true);
     testPanel();
+    testLook();
+    testDrawingCost();
     std::printf ("plugin checks: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
