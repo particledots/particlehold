@@ -1,0 +1,255 @@
+name: Build Euclidean Rhythm
+
+# Runs automatically every time code is pushed, and can also be started by hand
+# from the Actions tab ("Run workflow").
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  equivalence-test:
+    name: Equivalence test (C++ against the Scripter script)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the real script and the C++ engine side by side
+        run: |
+          set +e
+          node --version
+          ( cmake -S . -B build-test -DEUCLID_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-test -j 4 \
+            && ctest --test-dir build-test -R equivalence --output-on-failure -V ) > equivalence.log 2>&1
+          code=$?
+          tail -n 30 equivalence.log
+          # Result is also written as annotations (shown on the run page and readable through the API).
+          if [ $code -ne 0 ] || ! grep -q "equivalence tests: .* checks passed" equivalence.log; then
+            echo "::error::EQUIVALENCE: failed (exit code $code)"
+            grep -E "error|FAIL|equivalence" equivalence.log | head -15 | while IFS= read -r line; do echo "::error::EQUIVALENCE: $line"; done
+            exit 1
+          fi
+          echo "::notice::EQUIVALENCE: $(grep -h 'equivalence tests:' equivalence.log | head -n 1)"
+          echo "::notice::EQUIVALENCE: $(grep -hE 'equivalence: [0-9]+ scenarios' equivalence.log | head -n 1)"
+
+  plugin-check:
+    name: Plugin-layer check (no host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run euclideanCheck
+        run: |
+          set +e
+          ( sudo apt-get update \
+            && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+                 libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
+            && cmake -S . -B build-check -DEUCLID_BUILD_PLUGIN=OFF -DEUCLID_BUILD_TESTS=OFF -DEUCLID_BUILD_CHECK=ON -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-check --target euclideanCheck -j 4 \
+            && BIN=$(find build-check -type f -name euclideanCheck -perm -u+x | head -n 1) \
+            && echo "running $BIN" && "$BIN" ) > plugin-check.log 2>&1
+          code=$?
+          tail -n 30 plugin-check.log
+          if [ $code -ne 0 ]; then
+            echo "::error::PLUGIN-CHECK: failed (exit code $code)"
+            grep -E "error|FAIL|plugin checks:" plugin-check.log | head -15 | while IFS= read -r line; do echo "::error::PLUGIN-CHECK: $line"; done
+            exit 1
+          fi
+          echo "::notice::PLUGIN-CHECK: $(grep -h 'plugin checks:' plugin-check.log | head -n 1)"
+          grep -hE '^(control list|plugin against engine|stuck-note fuzz):' plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
+
+  build-macos:
+    name: Build AU + VST3 (macOS)
+    runs-on: macos-26     # Apple silicon runner; macos-14 is retired by GitHub on 2 Nov 2026
+    permissions:
+      contents: write     # only to put the finished package into a private draft release (last step)
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same equivalence test, compiled by Apple's compiler and run on Apple Silicon: the engine in the plugin is
+      # built by this compiler, so this is the arithmetic Logic gets.
+      - name: Equivalence test on the Mac
+        run: |
+          set +e
+          ( cmake -S . -B build-test -DEUCLID_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            && cmake --build build-test -j 4 \
+            && ctest --test-dir build-test -R equivalence --output-on-failure -V ) > equivalence-mac.log 2>&1
+          code=$?
+          tail -n 10 equivalence-mac.log
+          if [ $code -ne 0 ] || ! grep -q "equivalence tests: .* checks passed" equivalence-mac.log; then
+            echo "::error::EQUIVALENCE-MAC: failed (exit code $code)"
+            grep -E "error|FAIL" equivalence-mac.log | head -15 | while IFS= read -r line; do echo "::error::EQUIVALENCE-MAC: $line"; done
+            exit 1
+          fi
+          echo "::notice::EQUIVALENCE-MAC: $(grep -h 'equivalence tests:' equivalence-mac.log | head -n 1)"
+
+      - name: Configure
+        run: |
+          set +e
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEUCLID_BUILD_TESTS=OFF > configure.log 2>&1; code=$?
+          tail -n 20 configure.log
+          if [ $code -ne 0 ]; then
+            echo "::error::CONFIGURE: failed (exit code $code)"
+            grep -iE "error" configure.log | head -10 | while IFS= read -r line; do echo "::error::CONFIGURE: $line"; done
+            exit 1
+          fi
+
+      - name: Build AU and VST3
+        run: |
+          set +e
+          cmake --build build --config Release --target euclidean_AU euclidean_VST3 -j 4 > build.log 2>&1; code=$?
+          tail -n 30 build.log
+          if [ $code -ne 0 ]; then
+            echo "::error::BUILD: failed (exit code $code)"
+            grep -E "error:|Error " build.log | head -15 | while IFS= read -r line; do echo "::error::BUILD: $line"; done
+            exit 1
+          fi
+          echo "::notice::BUILD: AU and VST3 compiled"
+
+      - name: Locate the built plugins
+        id: find
+        run: |
+          AU=$(find build -type d -name "euclidean.component" | head -n 1)
+          VST3=$(find build -type d -name "euclidean.vst3" | head -n 1)
+          echo "AU:   $AU"
+          echo "VST3: $VST3"
+          test -n "$AU"   || { echo "AU bundle not found";   exit 1; }
+          test -n "$VST3" || { echo "VST3 bundle not found"; exit 1; }
+          echo "au=$AU"     >> "$GITHUB_OUTPUT"
+          echo "vst3=$VST3" >> "$GITHUB_OUTPUT"
+
+      - name: Check the build is universal (Apple Silicon + Intel)
+        run: |
+          lipo -archs "${{ steps.find.outputs.au }}/Contents/MacOS/euclidean"
+          lipo -archs "${{ steps.find.outputs.vst3 }}/Contents/MacOS/euclidean"
+          lipo -archs "${{ steps.find.outputs.au }}/Contents/MacOS/euclidean" | grep -q "x86_64" && lipo -archs "${{ steps.find.outputs.au }}/Contents/MacOS/euclidean" | grep -q "arm64" \
+            || { echo "::error::UNIVERSAL: the AU is not universal"; exit 1; }
+          echo "::notice::UNIVERSAL: $(lipo -archs "${{ steps.find.outputs.au }}/Contents/MacOS/euclidean")"
+
+      - name: Check the name Logic shows
+        run: |
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print :AudioComponents:0:name' "${{ steps.find.outputs.au }}/Contents/Info.plist")
+          [ "$NAME" = "particledots: Euclidean Rhythm" ] || { echo "::error::NAME: the AU is called $NAME"; exit 1; }
+          echo "::notice::NAME: $NAME"
+
+      - name: Sign (ad-hoc, so Apple Silicon Macs will load it)
+        run: |
+          codesign --force --deep --sign - "${{ steps.find.outputs.au }}"
+          codesign --force --deep --sign - "${{ steps.find.outputs.vst3 }}"
+          codesign --verify --deep --strict --verbose=2 "${{ steps.find.outputs.au }}"
+          codesign --verify --deep --strict --verbose=2 "${{ steps.find.outputs.vst3 }}"
+
+      - name: Apple's AU validator (auval)
+        run: |
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "${{ steps.find.outputs.au }}" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aumi Eucr Pdot > auval.log 2>&1; code=$?
+          tail -n 20 auval.log
+          if grep -q "AU VALIDATION SUCCEEDED" auval.log; then
+            echo "::notice::AUVAL: AU VALIDATION SUCCEEDED"
+          else
+            echo "::error::AUVAL: did not succeed (auval exit code $code)"
+            grep -iE "fail|error|cannot|not found" auval.log | head -8 | while IFS= read -r line; do echo "::error::AUVAL: $line"; done
+            exit 1
+          fi
+
+      # pluginval (Tracktion's open-source plugin validator) checks the AU and the VST3 the way hosts use them: loading,
+      # parameters, saving and restoring state, different buffer sizes and sample rates. Its verdict is written as
+      # annotations and as logs inside the package.
+      - name: pluginval (AU and VST3)
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set +e
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q -o pluginval.zip -d pluginval-bin
+          PV="$(find pluginval-bin -type f -name pluginval -perm -u+x | head -n 1)"
+          echo "pluginval binary: $PV"
+          test -n "$PV" || { echo "::warning::PLUGINVAL: could not download pluginval"; exit 0; }
+          "$PV" --version 2>&1 | head -n 1 | while IFS= read -r line; do echo "::notice::PLUGINVAL version: $line"; done
+          for kind in AU VST3; do
+            if [ "$kind" = "AU" ]; then TARGET="$HOME/Library/Audio/Plug-Ins/Components/euclidean.component"; else TARGET="${{ steps.find.outputs.vst3 }}"; fi
+            "$PV" --strictness-level 5 "$TARGET" > "pluginval-$kind.log" 2>&1; code=$?
+            tail -n 25 "pluginval-$kind.log"
+            if [ $code -eq 0 ]; then
+              echo "::notice::PLUGINVAL $kind: passed at strictness level 5"
+            else
+              echo "::error::PLUGINVAL $kind: failed (exit code $code)"
+              grep -iE "fail|error|crash|assert" "pluginval-$kind.log" | head -12 | while IFS= read -r line; do echo "::error::PLUGINVAL $kind: $line"; done
+            fi
+          done
+          exit 0
+
+      - name: Package
+        run: |
+          mkdir -p euclidean-macOS
+          cp -R "${{ steps.find.outputs.au }}"   euclidean-macOS/
+          cp -R "${{ steps.find.outputs.vst3 }}" euclidean-macOS/
+          cp auval.log euclidean-macOS/auval.log 2>/dev/null || true
+          cp pluginval-AU.log pluginval-VST3.log euclidean-macOS/ 2>/dev/null || true
+          cat > euclidean-macOS/INSTALL.txt <<'TXT'
+          EUCLIDEAN RHYTHM 0.1.0 (milestone 1): install and try
+          The Scripter script "Euclidean Rhythm Generator" as an Audio Unit MIDI effect. Same controls, same rhythms,
+          same mutation. No panel of its own yet: Logic shows its controls as a list.
+
+          INSTALL (once per Mac)
+          1. Unzip.
+          2. Open Terminal and run:   xattr -dr com.apple.quarantine ~/Downloads/euclidean-macOS/*
+             (adjust the path if you unzipped elsewhere; this clears the "downloaded from internet" block)
+          3. Double-click Install-Unofficial-Plugin.command in this folder. It asks for your Mac password once and
+             installs the Audio Unit (euclidean.component, which Logic shows as Euclidean Rhythm) for all users.
+             It does not install the VST3.
+          4. Open Logic. If Euclidean Rhythm is missing: Settings > Plug-in Manager, select it, Reset & Rescan Selection.
+
+          TRY IT
+          5. Make a Software Instrument track with Drum Machine Designer (or any kit or sampler with key-mapped sounds).
+             Click an empty MIDI FX slot: Audio Units > particledots > Euclidean Rhythm.
+          6. Press Play. Defaults as in the script: V1 note 36 (kick), V2 note 38 (snare), V3 note 42 (closed hat),
+             V4 note 39 (clap), all on 1/16.
+          7. The controls are the script's: Reset Mutations, then for V1 to V4: Enabled, Note, Steps, Hits, Rotation,
+             Rate, Mutation %, Velocity, Gate %. All automatable.
+
+          GOOD TO KNOW
+          - Reset Mutations springs back to off by itself after a click, like the script's momentary button.
+          - Playing any note into the plugin also resets the mutations. As in the script, incoming MIDI does not pass
+            through.
+          - Stop, bypass and Logic resetting the plugin end every note at once: nothing is left sounding.
+          - The script's own quirk is kept: starting exactly on a step (for example from bar 1) skips that first step.
+          TXT
+          # Easy installer for Logic (double-click; same file in every plugin, unchanged)
+          cp tools/install/Install-Unofficial-Plugin.command euclidean-macOS/
+          chmod +x euclidean-macOS/Install-Unofficial-Plugin.command
+          [ -x euclidean-macOS/Install-Unofficial-Plugin.command ] || { echo "::error::PACKAGE missing Install-Unofficial-Plugin.command"; exit 1; }
+          [ "$(md5 -q euclidean-macOS/Install-Unofficial-Plugin.command)" = "959ac29d9ae17571e61e8dc21870c93e" ] \
+            || { echo "::error::PACKAGE the installer differs from the shared particledots installer"; exit 1; }
+          ditto -c -k --keepParent euclidean-macOS euclidean-macOS.zip
+          ls -l euclidean-macOS euclidean-macOS.zip
+          echo "::notice::PACKAGE archs: $(lipo -archs euclidean-macOS/euclidean.component/Contents/MacOS/euclidean)"
+          unzip -Z euclidean-macOS.zip | grep -E "Install-Unofficial|INSTALL.txt|auval.log|pluginval|Contents/MacOS/euclidean$" | while IFS= read -r line; do echo "::notice::ZIP: $line"; done
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: euclidean-macOS
+          path: euclidean-macOS.zip
+          if-no-files-found: error
+
+      # A second way to get the package, besides the Actions page: a private DRAFT release (only people with
+      # access to the repo can see it) holding the same zip. Older drafts of this kind are removed first.
+      # A failure here never fails the build.
+      - name: Private draft release with the package
+        if: github.event_name != 'pull_request' && github.event.repository.name == 'euclidean-plugin'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft and (.name | startswith("Euclidean Rhythm test build"))) | .id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "test-build-${GITHUB_RUN_NUMBER}" euclidean-macOS.zip --draft --target "$GITHUB_SHA" \
+            --title "Euclidean Rhythm test build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
+            --notes "Same package as the euclidean-macOS artifact of this run. Draft: not public."
+          echo "::notice::DRAFT-RELEASE: created test-build-${GITHUB_RUN_NUMBER}"
