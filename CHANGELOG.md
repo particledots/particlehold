@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (being tested)
+
+- Three new controls at the end of the list (30 to 32), each starting where it changes nothing:
+  Hold follows (This clock, Random beat, Random clock), Count legato (every new note counts, chords within 30 ms as
+  one) and Slew down (its own time for falling values).
+- The first 29 controls, their MIDI numbers and what they do are unchanged, proved against frozen copies of the 0.2.0
+  and 0.3.0 engines. The mapper is unchanged.
+- The Hold and Clock boxes of the panel are rearranged to make room; the window keeps its size.
+
 ## 0.3.0 (finished, 2026-12-24)
 
 - Tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel), all 8 steps worked, no issues seen or heard:

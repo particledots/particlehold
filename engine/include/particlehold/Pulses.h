@@ -30,6 +30,10 @@ namespace particlehold
         // Every sample: whether the clock is high at this sample, and whether it rose here (a new edge).
         void step (long long absSample, int offset, bool high, bool rose, MidiSink& sink);
 
+        // 0.4.0: a new edge while still high (a legato note, a random pulse come early) ends the gate, so that the next
+        // step starts a new one instead of making it longer; not within its first 20 ms.
+        void endForRestart (long long absSample, int offset, MidiSink& sink);
+
         // Ends everything that is on, at this offset.
         void closeAll (int offset, MidiSink& sink);
 

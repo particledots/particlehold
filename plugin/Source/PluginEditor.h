@@ -1,5 +1,5 @@
 // The Tyche RVG panel, laid out at 1320 x 600 units: the left 780 as in 0.2.0 (approved 2026-12-03, the gold "sections"
-// look), the random section to its right (0.3.0, approved 2026-12-24), scaled to the window (80% to 200%, proportions locked).
+// look), the random section to its right (0.3.0, approved 2026-12-24; in 0.4.0 Hold follows, Count legato and Slew down), scaled to the window (80% to 200%, proportions locked).
 //   top:     PARTICLEDOTS, the title, the MIDI out channel;
 //   OUTPUT:  the scope (the last 4 s: the input faint, the output cream, a gold ring at each sample moment); the
 //            present value with its + and - lamps (brighter further from 0 V), "holding / tracking / gliding" and the
@@ -264,14 +264,17 @@ private:
     RandomScopeView randomScope;
     RandomNowView randomNow;
     Segmented algorithmList, movesSwitch, lockSwitch, tempoSwitch;
+    juce::Slider slewDownKnob;                      // 0.4.0, with the next two
+    juce::ComboBox holdFollowsBox;
+    Segmented legatoSwitch;
     juce::Slider randomSlider, cvKnob, tempoKnob, offsetKnob, randomLevelKnob;
     juce::ComboBox cvFromBox, cvCcBox, beatBox;
     TapButton tapButton;
     juce::ToggleButton randomOn, randomClockOn;
     LevelBar randomBar;
 
-    std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt, randomSliderAtt, cvAtt, tempoAtt, offsetAtt, randomLevelAtt;
-    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt, cvFromAtt, cvCcAtt, beatAtt;
+    std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt, randomSliderAtt, cvAtt, tempoAtt, offsetAtt, randomLevelAtt, slewDownAtt;
+    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt, cvFromAtt, cvCcAtt, beatAtt, holdFollowsAtt;
     std::unique_ptr<ButtonAttachment> outOnAtt[3], randomOnAtt, randomClockOnAtt;
     juce::String shownLabels, shownSliderLine, shownCvLine;
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<particlehold pluginVersion="0.4.0" randomLoop="0.862565 -0.566415 0.246304 0.391340 -0.778491 0.666996 -0.543830 -0.861159 0.423082 -0.224454 0.401573 0.728769 -0.820226 0.844141 0.525214 0.283271"
+              randomHeld="0.0">
+  <PARAM id="algorithm" value="3.0"/>
+  <PARAM id="clock" value="2.0"/>
+  <PARAM id="clockOn" value="0.0"/>
+  <PARAM id="countLegato" value="1.0"/>
+  <PARAM id="holdFollows" value="1.0"/>
+  <PARAM id="level" value="77.77777862548828"/>
+  <PARAM id="mode" value="1.0"/>
+  <PARAM id="noiseOn" value="1.0"/>
+  <PARAM id="outChannel" value="5.0"/>
+  <PARAM id="randomBeat" value="5.0"/>
+  <PARAM id="randomClockOn" value="1.0"/>
+  <PARAM id="randomCv" value="2.777777671813965"/>
+  <PARAM id="randomCvCc" value="117.0"/>
+  <PARAM id="randomCvFrom" value="4.0"/>
+  <PARAM id="randomLevel" value="77.77777862548828"/>
+  <PARAM id="randomLock" value="1.0"/>
+  <PARAM id="randomOffset" value="-2.777777671813965"/>
+  <PARAM id="randomOn" value="1.0"/>
+  <PARAM id="randomSlider" value="22.22222328186035"/>
+  <PARAM id="randomTempo" value="21.29360389709473"/>
+  <PARAM id="randomTempoFrom" value="1.0"/>
+  <PARAM id="range" value="1.0"/>
+  <PARAM id="rate" value="22.22222328186035"/>
+  <PARAM id="rectify" value="1.0"/>
+  <PARAM id="sendAs" value="1.0"/>
+  <PARAM id="signalOn" value="0.0"/>
+  <PARAM id="slew" value="1846.876342773438"/>
+  <PARAM id="slewDown" value="1689.7763671875"/>
+  <PARAM id="sliderMoves" value="1.0"/>
+  <PARAM id="source" value="2.0"/>
+  <PARAM id="sourceCc" value="42.0"/>
+  <PARAM id="trigger" value="1.0"/>
+</particlehold>

@@ -501,6 +501,7 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
       movesSwitch (*p.getValueTreeState().getParameter (PhParams::sliderMoves), { "RHYTHM", "BOTH", "ALGORITHM" }, Segmented::Kind::List),
       lockSwitch (*p.getValueTreeState().getParameter (PhParams::randomLock), { "OFF", "ON" }, Segmented::Kind::Pill),
       tempoSwitch (*p.getValueTreeState().getParameter (PhParams::randomTempoFrom), { "LOGIC", "TAP", "S&H CLOCK" }, Segmented::Kind::List),
+      legatoSwitch (*p.getValueTreeState().getParameter (PhParams::countLegato), { "OFF", "ON" }, Segmented::Kind::Pill),
       tapButton (p), randomBar (p, LevelBar::kRandom)
 {
     setLookAndFeel (&lnf);
@@ -560,7 +561,8 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
     addAndMakeVisible (randomSlider);
     struct Knob { juce::Slider* s; const char* id; std::unique_ptr<SliderAttachment>* att; double reset; };
     for (const Knob& k : { Knob { &cvKnob, PhParams::randomCv, &cvAtt, 0.0 }, Knob { &tempoKnob, PhParams::randomTempo, &tempoAtt, 120.0 },
-                           Knob { &offsetKnob, PhParams::randomOffset, &offsetAtt, 0.0 }, Knob { &randomLevelKnob, PhParams::randomLevel, &randomLevelAtt, 100.0 } })
+                           Knob { &offsetKnob, PhParams::randomOffset, &offsetAtt, 0.0 }, Knob { &randomLevelKnob, PhParams::randomLevel, &randomLevelAtt, 100.0 },
+                           Knob { &slewDownKnob, PhParams::slewDown, &slewDownAtt, -1.0 } })
     {
         k.s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         k.s->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
@@ -580,6 +582,10 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
     cvCcAtt   = std::make_unique<ComboAttachment> (vts, PhParams::randomCvCc, cvCcBox);
     beatAtt   = std::make_unique<ComboAttachment> (vts, PhParams::randomBeat, beatBox);
     addAndMakeVisible (tapButton);
+    addAndMakeVisible (legatoSwitch);
+    holdFollowsBox.addItemList (PhParams::holdFollowsNames, 1);
+    addAndMakeVisible (holdFollowsBox);
+    holdFollowsAtt = std::make_unique<ComboAttachment> (vts, PhParams::holdFollows, holdFollowsBox);
     randomOn.setButtonText ("RANDOM");
     randomClockOn.setButtonText ("RND CLOCK");
     addAndMakeVisible (randomOn);
@@ -607,6 +613,7 @@ std::vector<ParticleholdPanel::ControlInfo> ParticleholdPanel::controls()
         { &cvKnob, PhParams::randomCv }, { &cvFromBox, PhParams::randomCvFrom }, { &cvCcBox, PhParams::randomCvCc },
         { &offsetKnob, PhParams::randomOffset }, { &randomLevelKnob, PhParams::randomLevel }, { &tempoSwitch, PhParams::randomTempoFrom },
         { &beatBox, PhParams::randomBeat }, { &tempoKnob, PhParams::randomTempo },
+        { &holdFollowsBox, PhParams::holdFollows }, { &legatoSwitch, PhParams::countLegato }, { &slewDownKnob, PhParams::slewDown },
     };
 }
 
@@ -617,6 +624,7 @@ juce::String ParticleholdPanel::labelFor (const char* id) const
     if (key == PhParams::level) return "level " + vts.getParameter (PhParams::level)->getCurrentValueAsText();
     if (key == PhParams::slew)  return "slew " + PhParams::timeText (param (proc, PhParams::slew));
     if (key == PhParams::rate)  return "rate " + PhParams::hzText (particlehold::rateHz (param (proc, PhParams::rate) / 100.0, choice (proc, PhParams::range) == 1));
+    if (key == PhParams::slewDown) return "down " + PhParams::downText (param (proc, PhParams::slewDown));
     if (key == PhParams::randomCv)     return "cv " + PhParams::voltText (param (proc, PhParams::randomCv));
     if (key == PhParams::randomOffset) return "offset " + PhParams::voltText (param (proc, PhParams::randomOffset));
     if (key == PhParams::randomLevel)  return "level " + vts.getParameter (PhParams::randomLevel)->getCurrentValueAsText();
@@ -644,7 +652,7 @@ juce::String ParticleholdPanel::cvLine() const
 void ParticleholdPanel::timerCallback()
 {
     // The values under the knobs, the lines beside the outputs and the Source CC menu follow the controls.
-    const juce::String labels = labelFor (PhParams::level) + labelFor (PhParams::slew) + labelFor (PhParams::rate)
+    const juce::String labels = labelFor (PhParams::level) + labelFor (PhParams::slew) + labelFor (PhParams::slewDown) + labelFor (PhParams::rate)
                               + juce::String (choice (proc, PhParams::sendAs)) + juce::String (choice (proc, PhParams::source))
                               + juce::String (choice (proc, PhParams::sourceCc))
                               + labelFor (PhParams::randomCv) + labelFor (PhParams::randomOffset) + labelFor (PhParams::randomLevel) + labelFor (PhParams::randomTempo)
@@ -676,12 +684,15 @@ void ParticleholdPanel::resized()
     sourceCcBox.setBounds (28, 357, 128, 24);
     levelKnob.setBounds (180, 293, 62, 62);
     rectifySwitch.setBounds (132, 399, 114, 22);
-    modeSwitch.setBounds (296, 288, 200, 56);
-    slewKnob.setBounds (364, 345, 62, 62);
-    clockSwitch.setBounds (26, 478, 124, 96);
-    rateKnob.setBounds (157, 478, 62, 62);
-    rangeSwitch.setBounds (236, 514, 112, 22);
-    triggerButton.setBounds (402, 487, 52, 52);
+    modeSwitch.setBounds (296, 278, 200, 50);
+    slewKnob.setBounds (311, 335, 62, 62);
+    slewDownKnob.setBounds (418, 335, 62, 62);
+    clockSwitch.setBounds (26, 478, 122, 96);
+    rateKnob.setBounds (149, 478, 62, 62);
+    rangeSwitch.setBounds (226, 493, 112, 22);
+    legatoSwitch.setBounds (226, 548, 112, 22);
+    holdFollowsBox.setBounds (360, 493, 134, 24);
+    triggerButton.setBounds (364, 521, 52, 52);
     for (int k = 0; k < 3; ++k) outOn[k].setBounds (547, kRowY[k] - 10, 120, 20);
     signalBar.setBounds (650, kRowY[0] + 11, 76, 13);
     noiseBar.setBounds (650, kRowY[1] + 11, 76, 13);
@@ -713,7 +724,7 @@ juce::Array<juce::Rectangle<int>> ParticleholdPanel::liveAreas()
     using R = juce::Rectangle<int>;
     return { R { 28, 68, ScopeView::kWidth, ScopeView::kHeight },         // the scope
              R { 582, 68, 170, 162 },                                       // the present value
-             R { 402, 487, 52, 52 },                                      // the Trigger button
+             R { 364, 521, 52, 52 },                                      // the Trigger button
              R { 650, kRowY[0] + 11, 76, 13 }, R { 650, kRowY[1] + 11, 76, 13 },
              R { OutputLights::kLeft, OutputLights::kTop, 28, 192 },
              R { 800, 68, RandomScopeView::kWidth, RandomScopeView::kHeight }, R { 1166, 68, 126, 162 },   // the random section
@@ -783,8 +794,10 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     // Row titles.
     textIn (g, "SOURCE", font (11.0f, 1.5f), 30.0f, 296.0f, goldText(), juce::Justification::centredLeft, 120.0f);
     textIn (g, "RECTIFIER", font (11.0f, 1.5f), 30.0f, 414.0f, goldText(), juce::Justification::centredLeft, 96.0f);
-    textIn (g, "RANGE", font (11.0f, 1.5f), 292.0f, 503.0f, goldText(), juce::Justification::centred, 110.0f);
-    textIn (g, "TRIGGER", font (11.0f, 2.0f), 428.0f, 559.0f, cream, juce::Justification::centred, 100.0f);
+    textIn (g, "RANGE", font (11.0f, 1.5f), 282.0f, 486.0f, goldText(), juce::Justification::centred, 110.0f);
+    textIn (g, "COUNT LEGATO", font (11.0f, 1.2f), 282.0f, 541.0f, goldText(), juce::Justification::centred, 126.0f);
+    textIn (g, "HOLD FOLLOWS", font (11.0f, 1.2f), 427.0f, 486.0f, goldText(), juce::Justification::centred, 132.0f);
+    textIn (g, "TRIGGER", font (11.0f, 2.0f), 457.0f, 551.0f, cream, juce::Justification::centred, 80.0f);
     textIn (g, "NOW", font (10.0f, 1.2f), 742.0f, 288.0f, muted(), juce::Justification::centred, 36.0f);
     textIn (g, "SEND AS", font (11.0f, 1.5f), 650.0f, 545.0f, goldText(), juce::Justification::centred, 180.0f);
     g.setColour (gold().withAlpha (0.6f));
@@ -792,8 +805,8 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
 
     // The knobs' range arcs (7:30 round to 4:30) with a dot at each end, and their names.
     struct K { float x, y; const char* name; float nameX, nameY; };
-    const K ks[] = { { 211.0f, 324.0f, "LEVEL", 211.0f, 374.0f }, { 395.0f, 376.0f, "SLEW", 462.0f, 374.0f },
-                     { 188.0f, 509.0f, "RATE", 188.0f, 559.0f }, { 1202.0f, 311.0f, "CV", 1268.0f, 309.0f },
+    const K ks[] = { { 211.0f, 324.0f, "LEVEL", 211.0f, 374.0f }, { 342.0f, 366.0f, nullptr, 0.0f, 0.0f }, { 449.0f, 366.0f, "SLEW DOWN", 449.0f, 409.0f },
+                     { 180.0f, 509.0f, "RATE", 180.0f, 559.0f }, { 1202.0f, 311.0f, "CV", 1268.0f, 309.0f },
                      { 1201.0f, 509.0f, "OFFSET", 1201.0f, 559.0f }, { 1266.0f, 509.0f, "LEVEL", 1266.0f, 559.0f } };
     for (const auto& k : ks)
     {
@@ -804,7 +817,7 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
         g.strokePath (arc, juce::PathStrokeType (0.9f));
         g.fillEllipse (k.x - d - 1.8f, k.y + d - 1.8f, 3.6f, 3.6f);
         g.fillEllipse (k.x + d - 1.8f, k.y + d - 1.8f, 3.6f, 3.6f);
-        textIn (g, k.name, font (11.0f, 2.0f), k.nameX, k.nameY, cream, juce::Justification::centred, 72.0f);
+        if (k.name != nullptr) textIn (g, k.name, font (11.0f, 2.0f), k.nameX, k.nameY, cream, juce::Justification::centred, k.x > 440.0f && k.x < 460.0f ? 104.0f : 72.0f);
     }
 
     // Flow lines: Input into Hold, Clock into Hold, Hold to the scope and to the Signal output, Clock to its output.
@@ -838,8 +851,11 @@ void ParticleholdPanel::paintOverChildren (juce::Graphics& g)
 
     auto value = [&] (const char* id) { return labelFor (id).fromFirstOccurrenceOf (" ", false, false); };
     textIn (g, value (PhParams::level), font (11.0f), 211.0f, 390.0f, muted(), juce::Justification::centred, 60.0f);
-    textIn (g, value (PhParams::slew), font (11.0f), 462.0f, 390.0f, muted(), juce::Justification::centred, 70.0f);
-    textIn (g, value (PhParams::rate), font (11.0f), 188.0f, 575.0f, muted(), juce::Justification::centred, 70.0f);
+    textIn (g, value (PhParams::slew), font (11.0f), 342.0f, 425.0f, muted(), juce::Justification::centred, 70.0f);
+    textIn (g, value (PhParams::slewDown), font (11.0f), 449.0f, 425.0f, muted(), juce::Justification::centred, 70.0f);
+    // Slew works both ways until Slew down has a time of its own.
+    textIn (g, param (proc, PhParams::slewDown) < -0.5f ? "SLEW" : "SLEW UP", font (11.0f, 2.0f), 342.0f, 409.0f, PhStyle::text(), juce::Justification::centred, 100.0f);
+    textIn (g, value (PhParams::rate), font (11.0f), 180.0f, 575.0f, muted(), juce::Justification::centred, 70.0f);
 
     const int mode = choice (proc, PhParams::sendAs);
     for (int r = 0; r < 3; ++r)

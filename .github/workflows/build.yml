@@ -16,9 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: The frozen 0.2.0 engine is untouched
+      - name: The frozen 0.2.0 and 0.3.0 engines are untouched
         run: |
-          (cd engine/frozen-0.2.0 && sha256sum -c --quiet SHA256SUMS) || { echo "::error::ENGINE-TEST: the frozen 0.2.0 engine was edited"; exit 1; }
+          for v in 0.2.0 0.3.0; do
+            (cd engine/frozen-$v && sha256sum -c --quiet SHA256SUMS) || { echo "::error::ENGINE-TEST: the frozen $v engine was edited"; exit 1; }
+          done
       - name: Build and run the engine tests
         run: |
           set +e
@@ -30,11 +32,11 @@ jobs:
           # Result is also written as annotations (shown on the run page and readable through the API).
           if [ $code -ne 0 ]; then
             echo "::error::ENGINE-TEST: failed (exit code $code)"
-            grep -E "error|FAIL|engine tests:|random tests:|unchanged:" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
+            grep -E "error|FAIL|engine tests:|random tests:|hold tests:|unchanged:|unchanged since" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
             exit 1
           fi
           echo "::notice::ENGINE-TEST: $(grep -h 'engine tests:' engine-test.log | head -n 1)"
-          for t in "random tests:" "unchanged:"; do
+          for t in "random tests:" "hold tests:" "unchanged:" "unchanged since 0.3.0:"; do
             grep -q "$t" engine-test.log || { echo "::error::ENGINE-TEST: \"$t\" did not run"; exit 1; }
             echo "::notice::ENGINE-TEST: $(grep -h "$t" engine-test.log | head -n 1 | sed 's/^[0-9]*: //')"
           done
@@ -219,13 +221,15 @@ jobs:
           cp auval.log particlehold-macOS/auval.log 2>/dev/null || true
           cp pluginval-AU.log pluginval-VST3.log particlehold-macOS/ 2>/dev/null || true
           cat > particlehold-macOS/INSTALL.txt <<'TXT'
-          TYCHE RVG 0.3.0: install and set up
+          TYCHE RVG 0.4.0: install and set up
           (Tyche RVG is the new name of particlehold. The file is still called particlehold.component, so installing
           it replaces the old one. Saved projects keep their settings.)
 
-          NEW IN 0.3.0: the random section, on the right of the window. It is off until you switch on RANDOM or
-          RND CLOCK (bottom right). Everything else works as before. To move knobs with it, put the new mapper in
-          Scripter once on each Mac (steps 6 to 9) and save it over the old Tyche RVG Mapper preset.
+          NEW IN 0.4.0: three controls on the left of the window: HOLD FOLLOWS, COUNT LEGATO and SLEW DOWN (see "GOOD
+          TO KNOW" below). They start in positions that change nothing. The mapper is the same as in 0.3.0: if you
+          already have that one in Scripter, skip steps 6 to 9.
+          (From 0.2.0 or older: also new is the random section on the right, off until you switch on RANDOM or
+          RND CLOCK. It needs the mapper from 0.3.0 or later: do steps 6 to 9 once on each Mac.)
 
           INSTALL (once per Mac)
           1. Unzip.
@@ -295,7 +299,12 @@ jobs:
             input while the note is held, then holds the value it had when the note ended.
           - Clock: Notes (your notes, the default), Internal (Rate and Range: Low 0.05 to 4 Hz, High 0.5 to 40 Hz),
             or Button only. The round Trigger button works with all three.
-          - A chord is one new value. A note played while another is still held (legato) is not a new value.
+          - A chord is one new value. A note played while another is still held (legato) is not a new value, unless
+            COUNT LEGATO is on: then every new note counts (notes within 30 ms count as one chord).
+          - HOLD FOLLOWS: This clock (the CLOCK box, as before), Random beat (the random section's steady beat) or
+            Random clock (its changing rhythm). With Logic's tempo it then steps only while Logic plays.
+          - SLEW DOWN: far left is Same (SLEW works both ways). Turned up, SLEW is the time for rising values and
+            SLEW DOWN for falling ones.
           - Source: Noise (the default), CC (the Source CC number; 1 is the mod wheel), Aftertouch, Pitch bend or
             Velocity. A controller's middle (64) counts as 0 V.
           - Level scales the input towards 0 V. The rectifier flips everything below 0 V upward.

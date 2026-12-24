@@ -43,6 +43,11 @@ namespace PhParams
     inline constexpr const char* randomBeat    = "randomBeat";     // 4 bars .. 1/16
     inline constexpr const char* randomTempo   = "randomTempo";    // 10 .. 300 BPM
 
+    // Added at the end in 0.4.0 (ParameterID version 3).
+    inline constexpr const char* holdFollows   = "holdFollows";    // This clock / Random beat / Random clock
+    inline constexpr const char* countLegato   = "countLegato";    // off / on
+    inline constexpr const char* slewDown      = "slewDown";       // Same (-1), Off (0), 5 ms .. 10 s
+
     inline constexpr float kSlewMinMs = 5.0f, kSlewMaxMs = 10000.0f;
 
     extern const char* const outputOnIds[3];       // signalOn, noiseOn, clockOn
@@ -56,6 +61,7 @@ namespace PhParams
     extern const juce::StringArray sliderMovesNames;  // Rhythm, Both, Algorithm
     extern const juce::StringArray cvFromNames;       // Knob only .. Velocity
     extern const juce::StringArray tempoFromNames;    // Logic, Tap, S&H clock
+    extern const juce::StringArray holdFollowsNames;  // This clock, Random beat, Random clock
     extern const juce::StringArray beatNames;         // 4 bars .. 1/16
 
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -64,6 +70,7 @@ namespace PhParams
     particlehold::Settings read (const juce::AudioProcessorValueTreeState& apvts);
 
     juce::String timeText (float ms);   // "Off", "5.0 ms", "300 ms", "1.20 s"
+    juce::String downText (float ms);   // "Same", or as timeText
     juce::String hzText (double hz);    // "0.45 Hz", "12 Hz"
     juce::String voltText (double v);   // "0.0 V", "+1.5 V"
     // What the random slider and the CV do at the moment, in words.

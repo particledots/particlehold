@@ -7,6 +7,7 @@
 // rate. A new value during a glide starts a new glide from where the output is, with no jump. While hold and track
 // follows a moving input, a glide restarts at every sample, so the output chases the input smoothly: the "inverse low
 // pass filter" of the manual.
+// 0.4.0: a second time for falling values (setDownTime); without one, both directions take the same time, as before.
 
 #pragma once
 
@@ -28,6 +29,7 @@ namespace particlehold
             sr = sampleRate > 0.0 ? sampleRate : 48000.0;
             curve.setShape (1.0);
             setTime (seconds);
+            setDownTime (downSeconds);
             jump (lvl);
         }
 
@@ -38,11 +40,17 @@ namespace particlehold
             const long long newN = seconds <= 0.0 ? 0 : samplesFor (seconds);
             if (newN == length) return;
             length = newN;
-            if (gliding)
-            {
-                if (length <= 1) { lvl = target; gliding = false; pendingCorner = true; }
-                else startGlide();
-            }
+            timesChanged();
+        }
+
+        // The time for a falling value: seconds, 0 = off, below 0 = the same as setTime's.
+        void setDownTime (double s)
+        {
+            downSeconds = s;
+            const long long newN = s < 0.0 ? -1 : (s <= 0.0 ? 0 : samplesFor (s));
+            if (newN == downLength) return;
+            downLength = newN;
+            timesChanged();
         }
 
         // Straight there (rest): no glide, no corner.
@@ -52,7 +60,7 @@ namespace particlehold
         // locking): with the slew off it is sent at its exact sample. A tracked value (step = false) is not.
         void setTarget (double v, bool step)
         {
-            if (length <= 1)
+            if (lengthFor (v) <= 1)
             {
                 target = lvl = v;
                 gliding = false;
@@ -69,14 +77,14 @@ namespace particlehold
             if (gliding)
             {
                 ++n;
-                if (n >= length)
+                if (n >= run)
                 {
                     lvl = target;
                     gliding = false;
                     pendingCorner = false;
                     return { lvl, true };
                 }
-                lvl = start + (target - start) * curve ((double) n / (double) length);
+                lvl = start + (target - start) * curve ((double) n / (double) run);
             }
             const bool c = pendingCorner;
             pendingCorner = false;
@@ -97,11 +105,18 @@ namespace particlehold
     private:
         static bool same (double a, double b) { return ! (a < b) && ! (a > b); }
         long long samplesFor (double s) const { return samplesFor (s, sr); }
-        void startGlide() { start = lvl; n = 0; gliding = true; pendingCorner = false; }
+        long long lengthFor (double v) const { return downLength >= 0 && v < lvl ? downLength : length; }
+        void startGlide() { run = lengthFor (target); start = lvl; n = 0; gliding = true; pendingCorner = false; }
+        void timesChanged()   // a glide in progress carries on from where it is, if its own time changed
+        {
+            if (! gliding || lengthFor (target) == run) return;
+            if (lengthFor (target) <= 1) { lvl = target; gliding = false; pendingCorner = true; }
+            else startGlide();
+        }
 
         Curve curve;
-        double sr = 48000.0, seconds = 0.0;
-        long long length = 0, n = 0;
+        double sr = 48000.0, seconds = 0.0, downSeconds = -1.0;
+        long long length = 0, downLength = -1, run = 0, n = 0;   // run: the length of the present glide
         double lvl = 0.5, target = 0.5, start = 0.5;
         bool gliding = false, pendingCorner = false;
     };

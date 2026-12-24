@@ -17,6 +17,8 @@ const juce::StringArray cvFromNames      { "Knob only", "CC 0 to 5 V", "CC -5 to
 const juce::StringArray tempoFromNames   { "Logic", "Tap", "S&H clock" };
 const juce::StringArray beatNames        { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16" };
 
+const juce::StringArray holdFollowsNames { "This clock", "Random beat", "Random clock" };
+
 juce::String voltText (double v)
 {
     const double r = std::round (v * 10.0) / 10.0;
@@ -69,6 +71,8 @@ juce::String timeText (float ms)
     if (ms < 1000.0f)  return juce::String (juce::roundToInt (ms)) + " ms";
     return juce::String (ms / 1000.0f, 2) + " s";
 }
+
+juce::String downText (float ms) { return ms < -0.5f ? juce::String ("Same") : timeText (ms); }
 
 juce::String hzText (double hz)
 {
@@ -199,6 +203,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v < 100.0f ? 1 : 0) + " BPM"; })
                 .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
     }
+
+    // 0.4.0. Always added at the end.
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { holdFollows, 3 }, "Hold follows", holdFollowsNames, particlehold::followClock));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { countLegato, 3 }, "Count legato", false));
+    {   // far left: Same (as Slew); just right of it: Off; then as the Slew knob
+        constexpr float offUpTo = 0.05f;
+        juce::NormalisableRange<float> r (-1.0f, kSlewMaxMs,
+            [] (float, float, float x) { return x <= 0.0f ? -1.0f : (x < offUpTo ? 0.0f : kSlewMinMs * std::pow (kSlewMaxMs / kSlewMinMs, juce::jlimit (0.0f, 1.0f, (x - offUpTo) / (1.0f - offUpTo)))); },
+            [] (float, float, float v) {
+                if (v < -0.5f) return 0.0f;
+                if (v < kSlewMinMs * 0.5f) return offUpTo * 0.5f;
+                return offUpTo + (1.0f - offUpTo) * std::log (juce::jlimit (kSlewMinMs, kSlewMaxMs, v) / kSlewMinMs) / std::log (kSlewMaxMs / kSlewMinMs); });
+        l.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { slewDown, 3 }, "Slew down", r, -1.0f,
+            juce::AudioParameterFloatAttributes()
+                .withLabel ("ms")
+                .withStringFromValueFunction ([] (float v, int) { return downText (v); })
+                .withValueFromStringFunction ([] (const juce::String& t) {
+                    if (t.trim().equalsIgnoreCase ("same")) return -1.0f;
+                    if (t.trim().equalsIgnoreCase ("off")) return 0.0f;
+                    const float x = t.getFloatValue();
+                    return t.containsIgnoreCase ("ms") || ! t.containsIgnoreCase ("s") ? x : x * 1000.0f; })));
+    }
     return l;
 }
 
@@ -219,6 +246,9 @@ particlehold::Settings read (const juce::AudioProcessorValueTreeState& apvts)
     s.outOn[particlehold::outNoise]  = v (noiseOn) >= 0.5f;
     s.pulseOn[particlehold::kClockIndex] = v (clockOn) >= 0.5f;
     s.sendAs     = juce::jlimit (0, 2, juce::roundToInt (v (sendAs)));
+    s.holdFollows = juce::jlimit (0, 2, juce::roundToInt (v (holdFollows)));
+    s.countLegato = v (countLegato) >= 0.5f;
+    s.slewDown    = v (slewDown) < -0.5f ? -1.0 : (v (slewDown) < kSlewMinMs * 0.5f ? 0.0 : (double) v (slewDown) / 1000.0);
     auto& r = s.random;
     r.outOn     = v (randomOn) >= 0.5f;
     r.clockOn   = v (randomClockOn) >= 0.5f;

@@ -11,8 +11,8 @@
 //   4. Sample and hold: a new value at every rising edge of the clock gate. Hold and track: follows the input while
 //      the gate is high, holds the value it had when the gate fell.
 //   5. The slew, then the outputs: Signal and Noise as 14-bit CC (CcStream), the Clock gate as CC and/or a note.
-//   6. The random section (0.3.0, RandomEngine) runs beside all this: it only reads the clock's edges and the source
-//      values, and never changes 1 to 5.
+//   6. The random section (0.3.0, RandomEngine) runs beside all this: it reads the clock's edges (2) and the source
+//      values. Only with Hold follows on Random beat or Random clock (0.4.0) does its gate replace 2 for 4 and 5.
 // It never touches the incoming MIDI: passing everything through is the plugin's job.
 
 #pragma once
@@ -45,6 +45,9 @@ namespace particlehold
     enum ClockSource { clockInternal = 0, clockNotes = 1, clockButton = 2 };                     // the Clock menu
     enum Source { sourceNoise = 0, sourceCc = 1, sourceAftertouch = 2, sourcePitchBend = 3, sourceVelocity = 4 };   // the Source menu
 
+    enum HoldFollows { followClock = 0, followRandomBeat = 1, followRandomClock = 2 };           // the Hold follows menu (0.4.0)
+    inline constexpr double kChordSeconds = 0.030;   // Count legato: notes this close to the last one counted are its chord
+
     struct Settings
     {
         int    mode = modeSampleHold;
@@ -60,6 +63,9 @@ namespace particlehold
         bool   pulseOn[kNumPulseOutputs] = { true };               // Clock
         int    sendAs = sendAsCc;
         RandomSettings random;        // the random section (0.3.0)
+        int    holdFollows = followClock;   // 0.4.0: what makes the sample and hold step
+        bool   countLegato = false;         // 0.4.0: a new note while another is held counts too
+        double slewDown = -1.0;             // 0.4.0: seconds for falling values; below 0 = as slew
     };
 
     // One sample, for the tests.
@@ -154,6 +160,10 @@ namespace particlehold
         long long abs = 0;
         double inputNow = 0.5;
         bool gateNow = false, trackingNow = false;
+        bool clockGate = false;                           // the Clock section's own gate (gateNow: what drives the hold)
+        bool followBlocked = false;                       // after a Hold follows change: counts once it has been low
+        bool noteOnPending = false;                       // a note-on in a block of no samples (Count legato)
+        long long lastNoteMoment = -(1LL << 40), chordSamples = 1440;
         bool manualHeld = false, manualBlocked = false;   // after a panic the button must be let go first
         bool sourceBlocked = false;                       // after a Clock change: the new source counts once it is low
         bool trackBlocked = false;                        // after a Mode change: hold and track waits for a new edge

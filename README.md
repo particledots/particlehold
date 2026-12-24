@@ -9,8 +9,8 @@ Instruō tágh (legacy version), a sample and hold module. It is not a copy, con
 not affiliated with Instruō. The tágh is an analog module with no published firmware; its manual was used only to
 understand what the controls do. The maths is our own. It follows Bryn and reuses its engine.
 
-Status: **version 0.3.0, finished** (the random section, inspired by the tágh version 2; off until switched on, and
-everything before it unchanged). Tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
+Status: **version 0.4.0, being tested** (Hold follows, Count legato and Slew down; everything before them unchanged).
+Not yet tried in Logic. Version 0.3.0 (the random section) was tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
 the test worked, with no issues seen or heard. Version 0.2.0 was tested in Logic on 2026-12-03 on the Intel Mac, 0.1.0
 on 2026-11-22 on both Macs: they worked as described.
 
@@ -62,6 +62,25 @@ Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal a
 - **Resizing**: drag the bottom-right corner; 80% to 200% (1056 x 480 to 2640 x 1200), proportions locked, size saved
   with the project. Projects saved by 0.1.0 and 0.2.0 open at the same scale (the window is wider: 1320 x 600 at 100%,
   was 780 x 600), and never wider than the screen.
+
+## Three additions to the sample and hold (0.4.0)
+
+All three start where they change nothing.
+
+- **Hold follows** (This clock / Random beat / Random clock): what makes the sample and hold step.
+  - *This clock* (the default): the Clock section, as always.
+  - *Random beat*: every beat of the random section. *Random clock*: every pulse of its rhythm, so both halves of the
+    plugin move together. High for the first half of each (hold and track tracks then). The Clock output follows too.
+    It works with Random and Random clock switched off (nothing of theirs is sent). With Logic's tempo it steps only
+    while Logic plays.
+  - The Trigger button works with all three. Changing it never makes a sample moment.
+  - The random section always listens to the Clock section itself, never to the hold. So with its tempo on S&H clock and
+    the hold on Random clock, your notes set the beat and the hold steps in the rhythm made from it.
+- **Count legato** (off / on, for Clock on Notes): a new note while another is held is a sample moment too, and the Clock
+  output ends and starts again. Notes within 30 ms of the last one counted are fingers of the same chord and do not
+  count. Releases never count.
+- **Slew down** (Same, Off, or 5 ms to 10 s): the time for falling values; Slew is then the time for rising ones. Far left
+  is *Same*: Slew works both ways. In hold and track a quick rise and a slow fall ride along the peaks of the input.
 
 ## The random section (0.3.0)
 
@@ -118,7 +137,7 @@ The same rules as Bryn (its `Keys` is used unchanged):
 
 - With Clock on Notes, the clock is high while **any** key is held (any channel), or while the Trigger button is held.
 - **A chord** is one sample moment. **Overlapping (legato) notes**: a new key while another is held is not a new
-  sample moment. **Back-to-back notes** (one ends at the exact sample the next starts) are two.
+  sample moment (unless Count legato is on, 0.4.0). **Back-to-back notes** (one ends at the exact sample the next starts) are two.
 - A key pressed twice without a release counts once; its first release lets it go (a missing note-off can never hold
   the clock high). Velocity 0 is a release. All Notes Off / All Sound Off release that channel's keys.
 - A zero-length note (on and off at the same sample) is a one-sample clock: one sample moment.
@@ -226,10 +245,7 @@ The random section follows the tágh version 2's manual (32 pages, 2023). It giv
 
 ## Later (not planned; only built if asked)
 
-- The sample and hold clocked by the random section's tempo or its Random clock.
 - Tapping the tempo with a note or a pedal.
-- Every note-on as a new sample moment, even legato.
-- Separate up and down slew.
 - Bell-shaped noise (crowding near the middle).
 - A "positive / negative" gate output.
 
@@ -237,7 +253,7 @@ The random section follows the tágh version 2's manual (32 pages, 2023). It giv
 
 | Folder | What it is |
 |---|---|
-| `engine/` | The engine. Plain C++, no plugin code. From Bryn 0.1.0, unchanged except the namespace: `Keys`, `Curve`. From Bryn with one addition (a rest value per output): `CcStream`. Adapted from Bryn: `Pulses` (the Clock output), `Engine`. New: `Clock` (the internal clock), `Noise`, `Glide` (the slew, on `Curve`), `Outputs.h` (the MIDI numbers). 0.3.0: `RandomEngine`, `RandomClockOut`. `frozen-0.2.0/` is an untouched copy of the 0.2.0 engine, for the test that nothing changed. |
+| `engine/` | The engine. Plain C++, no plugin code. From Bryn 0.1.0, unchanged except the namespace: `Keys`, `Curve`. From Bryn with one addition (a rest value per output): `CcStream`. Adapted from Bryn: `Pulses` (the Clock output), `Engine`. New: `Clock` (the internal clock), `Noise`, `Glide` (the slew, on `Curve`), `Outputs.h` (the MIDI numbers). 0.3.0: `RandomEngine`, `RandomClockOut`. `frozen-0.2.0/` is an untouched copy of the 0.2.0 engine, for the test that nothing changed; `frozen-0.3.0/` the same for 0.3.0. |
 | `plugin/` | The plugin wrapper: what Logic sees (an AU MIDI effect), the list of controls (`Parameters`), and the panel (`PluginEditor`, `Style`). |
 | `check/` | `particleholdCheck`: a console program that tests the plugin layer without a host; `golden/` holds the control list and a saved state of each version. |
 | `tools/mapper/` | The Scripter mapper script. |
@@ -259,6 +275,11 @@ The random section follows the tágh version 2's manual (32 pages, 2023). It giv
   rule; the noise evenly spread; two stuck-note fuzzes of about 50,000 random events each; CPU and MIDI rate.
 - **Unchanged test** (0.3.0): the engine against the frozen 0.2.0 engine in 24 long random sessions (480,000 blocks),
   half of them with the random section on and changing: every old message the same, in order, at the same sample.
+- **Unchanged since 0.3.0 test** (0.4.0): the same against the frozen 0.3.0 engine, random section included, with the
+  three 0.4.0 controls at their defaults: 24 sessions, 480,000 blocks.
+- **Hold test** (0.4.0): every beat and pulse followed at its own sample with each tempo source and buffer size; no
+  circle with the S&H clock; legato notes, chords, runs, back-to-back notes; rising and falling times exact at three
+  sample rates, no jumps; two fuzzes of 60,000 blocks.
 - **Random section test** (0.3.0): beats on the song's grid at every beat length, tempo, sample rate and buffer size;
   cycles, jumps, tempo changes, starting mid-beat; Tap; the S&H clock; the rhythm's splits and odds; each algorithm's
   slider and CV; every loop length; the lock voltage; the LFO shapes with no jumps; the downsampling steps; offset and
@@ -303,7 +324,7 @@ Plugin code `Phld`, manufacturer `Pdot`, bundle id `com.particledots.particlehol
 target `particlehold`, engine library `particlehold_engine`. Parameter ids, in order: `mode`, `level`, `rectify`,
 `slew`, `rate`, `range`, `clock`, `source`, `sourceCc`, `trigger`, `outChannel`, `signalOn`, `noiseOn`, `clockOn`,
 `sendAs`; added in 0.3.0: `randomOn`, `randomClockOn`, `algorithm`, `randomSlider`, `sliderMoves`, `randomLock`, `randomCv`,
-`randomCvFrom`, `randomCvCc`, `randomOffset`, `randomLevel`, `randomTempoFrom`, `randomBeat`, `randomTempo`. Saved with
+`randomCvFrom`, `randomCvCc`, `randomOffset`, `randomLevel`, `randomTempoFrom`, `randomBeat`, `randomTempo`; added in 0.4.0: `holdFollows`, `countLegato`, `slewDown`. Saved with
 the project besides the parameters: `editorWidth` (the width of the left 780 units), `randomLoop`, `randomHeld`. The CC and note numbers above and the mapper's
 Source menu order are fixed too. These never change, so saved projects keep finding the plugin and its settings; new
 controls can only be added at the end.

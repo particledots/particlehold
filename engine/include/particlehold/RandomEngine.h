@@ -51,6 +51,7 @@ namespace particlehold
         int    tempo = tempoLogic;
         int    beat = 4;                   // index into kBeatQuarters
         double bpm = 120.0;                // the Tempo knob
+        bool   drivesHold = false;         // 0.4.0: the sample and hold follows it: it runs even with both outputs off
         unsigned taps = 0;                 // goes up by one at each tap that set a tempo: the beat starts there
     };
 
@@ -81,13 +82,17 @@ namespace particlehold
         void moveChannel (int oldChannel, MidiSink& sink) { cc.moveChannel (oldChannel, 0, sink); }
         void beginBlock (const Transport& t, int numSamples);
         void step (long long abs, int offset, bool holdClockRose, double cvVolts, MidiSink& sink);
+        // 0.4.0, for the sample and hold: a gate at each beat, or at each pulse of the Random clock, high for the first
+        // half; and whether one began at the sample just stepped.
+        bool holdGate (bool pulses) const { return (pulses ? pulseGateLeft : beatGateLeft) > 0; }
+        bool holdRose (bool pulses) const { return pulses ? pulseNow : beatNow; }
         void flush (int channel, MidiSink& sink) { cc.flush (channel, sink); }
         void rest (long long abs, MidiSink& sink);
         void closeClock (int offset, MidiSink& sink) { pulseOut.close (offset, sink); }
 
         // What the panel shows.
         double output() const      { return volts / (2.0 * kCvVolts) + 0.5; }   // 0 .. 1
-        bool asleep() const        { return ! awake; }   // both outputs off: nothing runs
+        bool asleep() const        { return ! awake; }   // both outputs off and the hold not following: nothing runs
         bool running() const       { return live; }
         bool locked() const        { return lockedNow; }
         bool gliding() const       { return live && active.algorithm == algClassic && glide.isGliding(); }
@@ -154,11 +159,15 @@ namespace particlehold
         long long sinceTick = -1;            // S&H clock: samples since the last tick; -1: none yet
         double tickLength = 0.0;             // 0: not known yet
 
+        // the sample and hold's gates: samples left high
+        long long beatGateLeft = 0, pulseGateLeft = 0;
+        bool beatNow = false, pulseNow = false;
+
         // rhythm
         int split = 1, pulseIndex = 0;
 
         // algorithm
-        bool awake = false;                  // at least one of the two outputs is on
+        bool awake = false;                  // an output is on, or the sample and hold follows
         bool live = false, lockedNow = false, jumpNow = false;
         double raw = 0.0, frozen = 0.0, volts = 0.0, held = 0.0, cvSeen = 0.0;
         Glide glide;

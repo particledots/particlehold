@@ -45,6 +45,7 @@ namespace particlehold
         clock.restart();
         glide.prepare (sampleRate);
         glide.setTime (active.slew);
+        glide.setDownTime (active.slewDown);
         glide.jump (restLevel());
         cc.prepare (sampleRate);
         pulse.prepare (sampleRate);
@@ -52,7 +53,10 @@ namespace particlehold
         pulsesToClose = pulse.anyOn() || random.clockOut().isOn();   // a clock note left on is ended at the start of the next block
         keys.clear();
         abs = 0;
-        gateNow = trackingNow = false;
+        gateNow = trackingNow = clockGate = false;
+        followBlocked = noteOnPending = false;
+        lastNoteMoment = -(1LL << 40);
+        chordSamples = (long long) std::llround (kChordSeconds * sampleRate);
         manualHeld = manualBlocked = false;
         sourceBlocked = trackBlocked = blipPending = false;
         panicPending = false;
@@ -78,6 +82,10 @@ namespace particlehold
         pending.level = pending.level < 0.0 ? 0.0 : (pending.level > 1.0 ? 1.0 : pending.level);
         if (pending.slew < kSlewMinSeconds * 0.5) pending.slew = 0.0;
         if (pending.slew > kSlewMaxSeconds) pending.slew = kSlewMaxSeconds;
+        if (pending.holdFollows < followClock || pending.holdFollows > followRandomClock) pending.holdFollows = followClock;
+        pending.random.drivesHold = pending.holdFollows != followClock;
+        if (pending.slewDown >= 0.0 && pending.slewDown < kSlewMinSeconds * 0.5) pending.slewDown = 0.0;
+        if (pending.slewDown > kSlewMaxSeconds) pending.slewDown = kSlewMaxSeconds;
         settingsChanged = true;
     }
 
@@ -119,6 +127,9 @@ namespace particlehold
                                : (pending.clock == clockInternal ? clock.phase() < 0.5 : false);
             sourceBlocked = highNow;
         }
+        // The same for a new choice of what the sample and hold follows.
+        if (pending.holdFollows != active.holdFollows)
+            followBlocked = pending.holdFollows == followClock ? clockGate : random.holdGate (pending.holdFollows == followRandomClock);
         // A new mode: hold and track only starts tracking at the next rising edge; leaving it holds where it is.
         if (pending.mode != active.mode)
         {
@@ -130,6 +141,7 @@ namespace particlehold
             }
         }
         glide.setTime (pending.slew);
+        glide.setDownTime (pending.slewDown);
         clock.setRate (pending.rateHz);
         random.apply (pending.random, pending.outChannel, pending.sendAs, abs, sink);
         active = pending;
@@ -139,7 +151,9 @@ namespace particlehold
     {
         panicPending = false;
         keys.clear();
-        gateNow = trackingNow = false;
+        gateNow = trackingNow = clockGate = false;
+        followBlocked = noteOnPending = false;
+        lastNoteMoment = -(1LL << 40);
         trackBlocked = sourceBlocked = blipPending = false;
         manualBlocked = manualGate;   // a button held through a stop must be let go and pressed again
         clock.restart();
@@ -238,7 +252,7 @@ namespace particlehold
                 for (int k = 0; k < numEvents; ++k)
                 {
                     apply (events[k]);
-                    if (events[k].kind == InputEvent::noteOn) blipPending = true;
+                    if (events[k].kind == InputEvent::noteOn) blipPending = noteOnPending = true;
                 }
             }
             cc.flush (active.outChannel, queue);
@@ -255,7 +269,8 @@ namespace particlehold
         const int last = numSamples - 1;
         for (int i = 0; i < numSamples; ++i)
         {
-            bool keyEvents = false;
+            bool keyEvents = false, noteOns = noteOnPending;
+            noteOnPending = false;
             if (e < numEvents && (events[e].offset <= i || i == last))
             {
                 keys.beginSample (abs);
@@ -263,6 +278,7 @@ namespace particlehold
                 {
                     const auto& ev = events[e++];
                     apply (ev);
+                    noteOns = noteOns || ev.kind == InputEvent::noteOn;
                     keyEvents = keyEvents || ev.kind == InputEvent::noteOn || ev.kind == InputEvent::noteOff
                                           || ev.kind == InputEvent::allNotesOff;
                 }
@@ -278,15 +294,46 @@ namespace particlehold
             blipPending = false;
             bool srcHigh = false, srcRetrigger = false;
             if (active.clock == clockInternal)   srcHigh = internalHigh;
-            else if (active.clock == clockNotes) { srcHigh = notesHigh; srcRetrigger = backToBack; }
+            else if (active.clock == clockNotes)
+            {
+                srcHigh = notesHigh;
+                srcRetrigger = backToBack;
+                if (active.countLegato && noteOns && notesHigh && abs - lastNoteMoment >= chordSamples)
+                {   // a new note while others are held (not a finger of the same chord): it counts
+                    srcRetrigger = true;
+                    sourceBlocked = false;
+                }
+            }
             if (sourceBlocked)
             {
                 if (! srcHigh) sourceBlocked = false;
                 else { srcHigh = false; srcRetrigger = false; }
             }
-            const bool high = srcHigh || manual;
-            const bool rose = (high && ! gateNow) || (srcRetrigger && ! manual && gateNow && high);
+            const bool clockHigh = srcHigh || manual;
+            const bool clockRose = (clockHigh && ! clockGate) || (srcRetrigger && ! manual && clockGate && clockHigh);
+            clockGate = clockHigh;
+            if (clockRose && active.clock == clockNotes) lastNoteMoment = abs;
+
+            // What drives the sample and hold: the clock above, or (0.4.0) the random section's beats or pulses. The
+            // random section itself always listens to the clock above, so the two can never chase each other.
+            const bool follows = active.holdFollows != followClock;
+            bool driveHigh = srcHigh, driveAgain = srcRetrigger;
+            if (follows)
+            {
+                random.step (abs, i, clockRose, randomCv(), queue);
+                driveHigh = random.holdGate (active.holdFollows == followRandomClock);
+                driveAgain = random.holdRose (active.holdFollows == followRandomClock);
+            }
+            if (followBlocked)
+            {
+                if (! driveHigh || driveAgain) followBlocked = false;
+                else driveHigh = false;
+            }
+            const bool high = driveHigh || manual;
+            const bool again = driveAgain && ! manual && gateNow && high;
+            const bool rose = (high && ! gateNow) || again;
             gateNow = high;
+            if (again && (follows || active.countLegato)) pulse.endForRestart (abs, i, queue);
             if (rose) { ++edgeCount; scopeEdge = true; }
 
             // The input: source x Level, then the rectifier, on the 0..1 output scale.
@@ -313,7 +360,7 @@ namespace particlehold
             pulse.step (abs, i, gateNow, rose, queue);
             cc.consider (outSignal, abs, i, toFourteenBit (g.level), g.corner);
             cc.consider (outNoise, abs, i, toFourteenBit ((nz + 1.0) * 0.5), false);
-            random.step (abs, i, rose, randomCv(), queue);
+            if (! follows) random.step (abs, i, clockRose, randomCv(), queue);
             if (randomTrace != nullptr) randomTrace->push_back (rt);
 
             if (++scopeIn >= scopeStep)

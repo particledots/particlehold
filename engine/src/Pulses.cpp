@@ -52,6 +52,11 @@ namespace particlehold
         o.cc = o.note = false;
     }
 
+    void Pulses::endForRestart (long long absSample, int offset, MidiSink& sink)
+    {
+        for (int k = 0; k < kNumPulseOutputs; ++k) if (isOn (k) && absSample >= outs[k].until) close (k, offset, sink);
+    }
+
     void Pulses::closeAll (int offset, MidiSink& sink)
     {
         for (int k = 0; k < kNumPulseOutputs; ++k)

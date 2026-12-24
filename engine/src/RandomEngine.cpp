@@ -73,6 +73,8 @@ namespace particlehold
         tickLength = 0.0;
         split = 1;
         pulseIndex = 0;
+        beatGateLeft = pulseGateLeft = 0;
+        beatNow = pulseNow = false;
         live = jumpNow = false;
         raw = frozen = volts = 0.0;
         glide.jump (0.0);
@@ -135,7 +137,7 @@ namespace particlehold
         }
         if (s.moves != movesRhythm) held = s.slider;
         active = s;
-        const bool wake = s.outOn || s.clockOn;
+        const bool wake = s.outOn || s.clockOn || s.drivesHold;
         if (newTempoSource || wake != awake) resetBeats();
         awake = wake;
     }
@@ -314,7 +316,7 @@ namespace particlehold
         const double cv = clamp (cvIn, -kCvVolts, kCvVolts);
         cvSeen = cv;
         if (! awake)
-        {   // both outputs off: asleep. Switched on, it starts with the next beat
+        {   // both outputs off and the sample and hold not following: asleep. Switched on, it starts with the next beat
             pulseOut.step (abs, offset, sink);
             lockedNow = active.lock;
             if (traceTo != nullptr) *traceTo = {};
@@ -409,6 +411,11 @@ namespace particlehold
         const double pulseSamples = beatSamples / (double) split;
         const double before = volts;
         const bool isLfo = active.algorithm >= algLfo;
+        beatNow = beat;
+        pulseNow = pulse;
+        const auto half = [] (double samples) { const long long n = std::llround (samples * 0.5); return n < 1 ? 1LL : n; };
+        if (beat)  beatGateLeft = half (beatSamples);   else if (beatGateLeft > 0) --beatGateLeft;
+        if (pulse) pulseGateLeft = half (pulseSamples); else if (pulseGateLeft > 0) --pulseGateLeft;
         jumpNow = false;
         if (fromSong && isLfo) live = true;
         if (pulse) { live = true; stepAlgorithm (pulseSamples, cv); pulseOut.pulse (abs, offset, pulseSamples * 0.5, sink); }

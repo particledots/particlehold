@@ -32,6 +32,17 @@ if(PARTICLEHOLD_BUILD_TESTS)
     target_link_libraries(particlehold_unchanged_test PRIVATE particlehold_engine)
     add_test(NAME engine_unchanged COMMAND particlehold_unchanged_test)
 
+    # 0.4.0: Hold follows, Count legato, Slew down; and everything against a frozen copy of the 0.3.0 engine.
+    add_executable(particlehold_hold_test tests/hold_test.cpp)
+    target_link_libraries(particlehold_hold_test PRIVATE particlehold_engine)
+    add_test(NAME engine_hold COMMAND particlehold_hold_test)
+    add_executable(particlehold_unchanged030_test tests/unchanged030_test.cpp
+        frozen-0.3.0/src/Keys.cpp frozen-0.3.0/src/CcStream.cpp frozen-0.3.0/src/Pulses.cpp frozen-0.3.0/src/Engine.cpp
+        frozen-0.3.0/src/RandomEngine.cpp)
+    target_include_directories(particlehold_unchanged030_test PRIVATE frozen-0.3.0/include)
+    target_link_libraries(particlehold_unchanged030_test PRIVATE particlehold_engine)
+    add_test(NAME engine_unchanged030 COMMAND particlehold_unchanged030_test)
+
     # Writes the engine's real MIDI stream to stdout; the mapper test (Node.js) feeds it through the Scripter mapper.
     add_executable(particlehold_ccdump tests/ccdump.cpp)
     target_link_libraries(particlehold_ccdump PRIVATE particlehold_engine)
