@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.3.0 (being tested)
+## 0.3.0 (finished, 2026-12-24)
+
+- Tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel), all 8 steps worked, no issues seen or heard:
+  an old project plays as before, the ticks landing with Logic's metronome, a one bar cycle and Stop, all six
+  algorithms, Send as Note in a changing rhythm with nothing left sounding, a locked loop restored with a saved project,
+  Tap, and the new mapper moving a knob from Random. One milestone was enough.
+- Automatic checks (GitHub run 51675010370): engine test 248 checks, random section test 159, 626,172 messages the same
+  as the 0.2.0 engine's, mapper test 2,466, plugin-layer check 390, none failed; auval passed as a MIDI effect;
+  pluginval passed at strictness 5 (AU and VST3); universal binary.
 
 - The random section, inspired by the tágh version 2: six algorithms (Classic stepped, Repeatable stepped, Chaos, LFO,
   Probability LFO, Downsampled LFO), one slider with the three-way toggle, CV, Lock, offset and level, the rhythm, and
