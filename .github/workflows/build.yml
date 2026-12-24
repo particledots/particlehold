@@ -16,7 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run the engine test
+      - name: The frozen 0.2.0 engine is untouched
+        run: |
+          (cd engine/frozen-0.2.0 && sha256sum -c --quiet SHA256SUMS) || { echo "::error::ENGINE-TEST: the frozen 0.2.0 engine was edited"; exit 1; }
+      - name: Build and run the engine tests
         run: |
           set +e
           ( cmake -S . -B build-test -DPARTICLEHOLD_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release \
@@ -27,10 +30,15 @@ jobs:
           # Result is also written as annotations (shown on the run page and readable through the API).
           if [ $code -ne 0 ]; then
             echo "::error::ENGINE-TEST: failed (exit code $code)"
-            grep -E "error|FAIL|engine tests:" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
+            grep -E "error|FAIL|engine tests:|random tests:|unchanged:" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
             exit 1
           fi
           echo "::notice::ENGINE-TEST: $(grep -h 'engine tests:' engine-test.log | head -n 1)"
+          for t in "random tests:" "unchanged:"; do
+            grep -q "$t" engine-test.log || { echo "::error::ENGINE-TEST: \"$t\" did not run"; exit 1; }
+            echo "::notice::ENGINE-TEST: $(grep -h "$t" engine-test.log | head -n 1 | sed 's/^[0-9]*: //')"
+          done
+          echo "::notice::RANDOM-COST: $(grep -ho 'random cost: .*' engine-test.log | head -n 1)"
           echo "::notice::TIMING: $(grep -h 'timing:' engine-test.log | head -n 1)"
           echo "::notice::NO-JUMP: $(grep -h 'no jump:' engine-test.log | head -n 1)"
           echo "::notice::FUZZ: $(grep -h 'stuck-gate and stuck-note fuzz' engine-test.log | head -n 1)"
@@ -157,8 +165,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "${{ steps.find.outputs.au }}"
           codesign --verify --deep --strict --verbose=2 "${{ steps.find.outputs.vst3 }}"
 
+      # Since 0.3.0 a failure here (and in pluginval below) turns the build red.
       - name: Apple's AU validator (auval)
-        continue-on-error: true
         run: |
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           cp -R "${{ steps.find.outputs.au }}" "$HOME/Library/Audio/Plug-Ins/Components/"
@@ -176,18 +184,18 @@ jobs:
           fi
 
       # pluginval (Tracktion's open-source plugin validator) checks the AU and the VST3 the way hosts use them: loading,
-      # parameters, saving and restoring state, different buffer sizes and sample rates. It never fails the build;
-      # its verdict is written as annotations and as logs inside the package.
+      # parameters, saving and restoring state, different buffer sizes and sample rates. Its verdict is also written as
+      # annotations and as logs inside the package.
       - name: pluginval (AU and VST3)
-        continue-on-error: true
         timeout-minutes: 20
         run: |
           set +e
-          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          FAILED=0
+          curl -sSL --retry 5 --retry-all-errors -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q -o pluginval.zip -d pluginval-bin
           PV="$(find pluginval-bin -type f -name pluginval -perm -u+x | head -n 1)"
           echo "pluginval binary: $PV"
-          test -n "$PV" || { echo "::warning::PLUGINVAL: could not download pluginval"; exit 0; }
+          test -n "$PV" || { echo "::error::PLUGINVAL: could not download pluginval"; exit 1; }
           "$PV" --version 2>&1 | head -n 1 | while IFS= read -r line; do echo "::notice::PLUGINVAL version: $line"; done
           for kind in AU VST3; do
             if [ "$kind" = "AU" ]; then TARGET="$HOME/Library/Audio/Plug-Ins/Components/particlehold.component"; else TARGET="${{ steps.find.outputs.vst3 }}"; fi
@@ -196,11 +204,12 @@ jobs:
             if [ $code -eq 0 ]; then
               echo "::notice::PLUGINVAL $kind: passed at strictness level 5"
             else
+              FAILED=1
               echo "::error::PLUGINVAL $kind: failed (exit code $code)"
               grep -iE "fail|error|crash|assert" "pluginval-$kind.log" | head -12 | while IFS= read -r line; do echo "::error::PLUGINVAL $kind: $line"; done
             fi
           done
-          exit 0
+          exit $FAILED
 
       - name: Package
         run: |
@@ -210,9 +219,13 @@ jobs:
           cp auval.log particlehold-macOS/auval.log 2>/dev/null || true
           cp pluginval-AU.log pluginval-VST3.log particlehold-macOS/ 2>/dev/null || true
           cat > particlehold-macOS/INSTALL.txt <<'TXT'
-          TYCHE RVG 0.2.0: install and set up
+          TYCHE RVG 0.3.0: install and set up
           (Tyche RVG is the new name of particlehold. The file is still called particlehold.component, so installing
           it replaces the old one. Saved projects keep their settings.)
+
+          NEW IN 0.3.0: the random section, on the right of the window. It is off until you switch on RANDOM or
+          RND CLOCK (bottom right). Everything else works as before. To move knobs with it, put the new mapper in
+          Scripter once on each Mac (steps 6 to 9) and save it over the old Tyche RVG Mapper preset.
 
           INSTALL (once per Mac)
           1. Unzip.
@@ -248,8 +261,22 @@ jobs:
           Up to 8 lanes per Scripter; for more, add a second Scripter with the same preset below the first.
           13. Noise as a lane source follows the white noise (switch the Noise output on first). Clock as a lane
               source jumps the knob from Min to Max while the clock is high (it needs "Send as" on CC or Both).
-          Tyche RVG's CC (channel 13: CC 75, 76, 77, 78 and 79) stops at the mapper; your notes and everything
+              Random and Random clock work the same way (switch their outputs on first).
+          Tyche RVG's CC (channel 13: CC 75 to 79, 92, 94 and 95) stops at the mapper; your notes and everything
           else pass through.
+
+          THE RANDOM SECTION
+          - TEMPO: Logic follows the song and only runs while Logic plays. Tap: press TAP twice, or turn TEMPO; it
+            always runs. S&H clock: follows the CLOCK section on the left (your notes, its internal clock, or the
+            Trigger button). BEAT sets how long a beat is with Logic.
+          - ALGORITHM: Classic stepped, Repeatable stepped, Chaos, LFO, Probability LFO, Downsampled LFO. The words
+            under the slider and under the CV knob say what each does for the one chosen.
+          - SLIDER MOVES: Algorithm (a steady clock), Rhythm (the beats are split into 2, 3 or 4 at random; the
+            algorithm keeps its setting), or Both.
+          - LOCK: Repeatable repeats its last steps as a loop, saved with the project. The others freeze.
+          - CV: turn it, automate it, or add a CC, aftertouch, pitch bend or velocity to it with the menu.
+          - OFFSET, then LEVEL: for 0 V and up only, set Offset +5 V and Level 50%.
+          - RANDOM goes out as CC 94 + 95, RND CLOCK as CC 92 and / or note C#2 (it follows SEND AS).
 
           SHARING A TRACK WITH BRYN, HILLSIDE, OGDOAD AND STRANGE DRIFT
           Each mapper only takes its own plugin's CC. Put the plugins first and all the mappers below them, in any
@@ -286,6 +313,7 @@ jobs:
           [ "$(md5 -q particlehold-macOS/Install-Unofficial-Plugin.command)" = "959ac29d9ae17571e61e8dc21870c93e" ] \
             || { echo "::error::PACKAGE the installer differs from the shared particledots installer"; exit 1; }
           [ -f "particlehold-macOS/Tyche RVG Mapper (paste into Scripter).txt" ] || { echo "::error::PACKAGE missing the mapper"; exit 1; }
+          grep -q "Random clock" "particlehold-macOS/Tyche RVG Mapper (paste into Scripter).txt" || { echo "::error::PACKAGE the mapper is not the 0.3.0 one"; exit 1; }
           grep -q "THE MAPPER" particlehold-macOS/INSTALL.txt || { echo "::error::PACKAGE INSTALL.txt has no mapper steps"; exit 1; }
           ditto -c -k --keepParent particlehold-macOS particlehold-macOS.zip
           ls -l particlehold-macOS particlehold-macOS.zip

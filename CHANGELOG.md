@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 (being tested)
+
+- The random section, inspired by the tágh version 2: six algorithms (Classic stepped, Repeatable stepped, Chaos, LFO,
+  Probability LFO, Downsampled LFO), one slider with the three-way toggle, CV, Lock, offset and level, the rhythm, and
+  the tempo from Logic, Tap or the sample and hold's clock. Chaos and all the maths are our own.
+- Two new outputs, off by default: Random (CC 94 + 95) and Random clock (CC 92 and / or note C#2).
+- 14 new controls at the end of the list (16 to 29). The first 15, their MIDI numbers and what they do are unchanged,
+  proved against a frozen copy of the 0.2.0 engine.
+- The window is 1320 x 600 at 100%: the old panel on the left, the random section on the right. Dim controls are drawn
+  more lightly.
+- The mapper has two new sources at the end of its list, Random and Random clock.
+- The build now turns red when auval or pluginval fails (before, it only noted it).
+
 ## 0.2.0 (finished, 2026-12-03)
 
 - Tested in Logic on the Intel Mac on 2026-12-03: works, no issues detected. Not tried on the M4 Mac.

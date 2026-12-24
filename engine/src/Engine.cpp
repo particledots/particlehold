@@ -48,7 +48,8 @@ namespace particlehold
         glide.jump (restLevel());
         cc.prepare (sampleRate);
         pulse.prepare (sampleRate);
-        pulsesToClose = pulse.anyOn();   // a clock note left on is ended at the start of the next block
+        random.prepare (sampleRate);
+        pulsesToClose = pulse.anyOn() || random.clockOut().isOn();   // a clock note left on is ended at the start of the next block
         keys.clear();
         abs = 0;
         gateNow = trackingNow = false;
@@ -100,7 +101,10 @@ namespace particlehold
     {
         settingsChanged = false;
         if (pending.outChannel != active.outChannel)
+        {
             cc.moveChannel (active.outChannel, 0, sink);   // 0 V (as it was) on the old channel
+            random.moveChannel (active.outChannel, sink);
+        }
         cc.setRest (outSignal, pending.rectify ? 0 : kMiddle14);
         for (int i = 0; i < kNumSmoothOutputs; ++i)
             if (pending.outOn[i] != cc.isEnabled (i))
@@ -127,6 +131,7 @@ namespace particlehold
         }
         glide.setTime (pending.slew);
         clock.setRate (pending.rateHz);
+        random.apply (pending.random, pending.outChannel, pending.sendAs, abs, sink);
         active = pending;
     }
 
@@ -143,15 +148,17 @@ namespace particlehold
         pulse.closeAll (0, sink);
         cc.force (outSignal, abs, 0, restSignal14());
         cc.force (outNoise, abs, 0, kMiddle14);
+        random.rest (abs, sink);
     }
 
     void Engine::flushOnly (int numSamples, MidiSink& sink)
     {
         queue.items.clear();
-        if (pulsesToClose) { pulse.closeAll (0, queue); pulsesToClose = false; }
+        if (pulsesToClose) { pulse.closeAll (0, queue); random.closeClock (0, queue); pulsesToClose = false; }
         if (settingsChanged) applySettings (queue);
         if (panicPending) restNow (manualHeld, queue);
         cc.flush (active.outChannel, queue);
+        random.flush (active.outChannel, queue);
         queue.handOn (sink);
         if (numSamples > 0) abs += numSamples;
     }
@@ -195,10 +202,27 @@ namespace particlehold
         return (double) v14 * (2.0 / 16383.0) - 1.0;
     }
 
+    // CC and pitch bend: the same reading as the Source (the middle is 0 V), or from 0 V up; aftertouch and velocity up.
+    double Engine::randomCv() const
+    {
+        const auto up = [] (int v14) { return (double) v14 * (kCvVolts / 16383.0); };
+        double v = active.random.cv;
+        switch (active.random.cvSource)
+        {
+            case cvCcPositive: v += up (ccValue[active.random.cvCc & 127]); break;
+            case cvCcBipolar:  v += ((double) ccValue[active.random.cvCc & 127] - 8192.0) * (kCvVolts / 8191.0); break;
+            case cvAftertouch: v += up (pressureValue); break;
+            case cvPitchBend:  v += ((double) bendValue - 8192.0) * (kCvVolts / 8191.0); break;
+            case cvVelocity:   v += up (velocityValue); break;
+            default: break;
+        }
+        return v;
+    }
+
     void Engine::render (int numSamples, const InputEvent* events, int numEvents, bool manualGate, MidiSink& sink)
     {
         queue.items.clear();
-        if (pulsesToClose) { pulse.closeAll (0, queue); pulsesToClose = false; }
+        if (pulsesToClose) { pulse.closeAll (0, queue); random.closeClock (0, queue); pulsesToClose = false; }
         if (settingsChanged) applySettings (queue);
         manualHeld = manualGate;
         if (panicPending) restNow (manualGate, queue);
@@ -218,9 +242,14 @@ namespace particlehold
                 }
             }
             cc.flush (active.outChannel, queue);
+            random.flush (active.outChannel, queue);
             queue.handOn (sink);
             return;
         }
+
+        random.beginBlock (transport, numSamples);
+        RandomTrace rt {};
+        random.traceTo = randomTrace != nullptr ? &rt : nullptr;
 
         int e = 0;
         const int last = numSamples - 1;
@@ -284,6 +313,8 @@ namespace particlehold
             pulse.step (abs, i, gateNow, rose, queue);
             cc.consider (outSignal, abs, i, toFourteenBit (g.level), g.corner);
             cc.consider (outNoise, abs, i, toFourteenBit ((nz + 1.0) * 0.5), false);
+            random.step (abs, i, rose, randomCv(), queue);
+            if (randomTrace != nullptr) randomTrace->push_back (rt);
 
             if (++scopeIn >= scopeStep)
             {
@@ -296,6 +327,7 @@ namespace particlehold
             ++abs;
         }
         cc.flush (active.outChannel, queue);
+        random.flush (active.outChannel, queue);
         queue.handOn (sink);
     }
 }

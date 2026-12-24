@@ -33,6 +33,7 @@ target_sources(particlehold PRIVATE
     Source/PluginEditor.cpp
     Source/Style.h
     Source/Controls.h
+    Source/TapTempo.h
     Source/Controls.cpp
 )
 

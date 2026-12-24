@@ -30,6 +30,15 @@ struct ParticleholdDisplay
     std::atomic<float> scopeIn[kScope] {}, scopeOut[kScope] {};
     std::atomic<bool> scopeEdge[kScope] {};
     std::atomic<unsigned long long> scopeCount { 0 };
+
+    // The random section (0.3.0).
+    std::atomic<float> randomOutput { 0.5f }, randomCv { 0.0f }, randomHeld { 0.0f };
+    std::atomic<bool> randomRunning { false }, randomAsleep { true }, randomLocked { false }, randomGliding { false }, randomClockOn { false };
+    std::atomic<unsigned> randomBeats { 0 };
+    std::atomic<int> randomSent { -1 };
+    std::atomic<float> randomScope[kScope] {};
+    std::atomic<int> randomTick[kScope] {};                          // 0 nothing, 1 a pulse, 2 a beat
+    std::atomic<unsigned long long> randomScopeCount { 0 };
 };
 
 class ParticleholdProcessor final : public juce::AudioProcessor
@@ -69,6 +78,9 @@ public:
     juce::AudioProcessorValueTreeState& getValueTreeState() { return apvts; }
     const ParticleholdDisplay& getDisplay() const { return display; }
 
+    // The panel's Tap button set a tempo (the Tempo control moves first): the beat starts now.
+    void tapped() { taps.fetch_add (1); }
+
     // If Logic stops calling the plugin for this long and then calls again, everything goes to rest first (a key
     // released while the plugin was not being run can never leave the gate held). Replaceable for the checks.
     static constexpr double kGapMs = 1000.0;
@@ -102,6 +114,13 @@ private:
     juce::MidiBuffer out;
     Sink sink;
     std::atomic<bool> pendingRest { false };
+    std::atomic<unsigned> taps { 0 };
+    // Saved with the project besides the controls: the 16 steps of Repeatable and the slider's place before the toggle
+    // went to Rhythm. Passed between the audio thread and Logic's save / open under a lock the audio thread only tries.
+    juce::SpinLock keepLock;
+    float keptLoop[particlehold::kLoopSize] {};
+    double keptHeld = 0.0;
+    bool keptLoaded = false;
     bool wasPlaying = false, wasBypassed = false;
     double lastCall = -1.0;
     ParticleholdDisplay display;

@@ -27,6 +27,22 @@ namespace PhParams
     inline constexpr const char* clockOn    = "clockOn";     // Clock output on
     inline constexpr const char* sendAs     = "sendAs";      // CC / Note / Both
 
+    // The random section, added at the end in 0.3.0 (ParameterID version 2). Fixed from now on too.
+    inline constexpr const char* randomOn      = "randomOn";       // Random output on
+    inline constexpr const char* randomClockOn = "randomClockOn";  // Random clock output on
+    inline constexpr const char* algorithm     = "algorithm";      // the six algorithms
+    inline constexpr const char* randomSlider  = "randomSlider";   // 0 .. 100 %
+    inline constexpr const char* sliderMoves   = "sliderMoves";    // Rhythm / Both / Algorithm (the three-way toggle)
+    inline constexpr const char* randomLock    = "randomLock";     // off / on
+    inline constexpr const char* randomCv      = "randomCv";       // -5 .. +5 V
+    inline constexpr const char* randomCvFrom  = "randomCvFrom";   // Knob only / CC .. / Aftertouch / Pitch bend / Velocity
+    inline constexpr const char* randomCvCc    = "randomCvCc";     // 0 .. 127
+    inline constexpr const char* randomOffset  = "randomOffset";   // -5 .. +5 V
+    inline constexpr const char* randomLevel   = "randomLevel";    // 0 .. 100 %
+    inline constexpr const char* randomTempoFrom = "randomTempoFrom";  // Logic / Tap / S&H clock
+    inline constexpr const char* randomBeat    = "randomBeat";     // 4 bars .. 1/16
+    inline constexpr const char* randomTempo   = "randomTempo";    // 10 .. 300 BPM
+
     inline constexpr float kSlewMinMs = 5.0f, kSlewMaxMs = 10000.0f;
 
     extern const char* const outputOnIds[3];       // signalOn, noiseOn, clockOn
@@ -36,6 +52,12 @@ namespace PhParams
     extern const juce::StringArray sourceNames;    // Noise, CC, Aftertouch, Pitch bend, Velocity
     extern const juce::StringArray sendAsNames;    // CC, Note, Both
 
+    extern const juce::StringArray algorithmNames;    // Classic stepped .. Downsampled LFO
+    extern const juce::StringArray sliderMovesNames;  // Rhythm, Both, Algorithm
+    extern const juce::StringArray cvFromNames;       // Knob only .. Velocity
+    extern const juce::StringArray tempoFromNames;    // Logic, Tap, S&H clock
+    extern const juce::StringArray beatNames;         // 4 bars .. 1/16
+
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // The current values, for the engine.
@@ -43,5 +65,9 @@ namespace PhParams
 
     juce::String timeText (float ms);   // "Off", "5.0 ms", "300 ms", "1.20 s"
     juce::String hzText (double hz);    // "0.45 Hz", "12 Hz"
+    juce::String voltText (double v);   // "0.0 V", "+1.5 V"
+    // What the random slider and the CV do at the moment, in words.
+    juce::String sliderText (int alg, double slider);
+    juce::String cvText (int alg, double cv, bool locked);
     juce::String ccName (int number);   // "CC 1 mod wheel"
 }

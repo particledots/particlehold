@@ -11,6 +11,57 @@ const juce::StringArray clockNames  { "Internal", "Notes", "Button only" };
 const juce::StringArray sourceNames { "Noise", "CC", "Aftertouch", "Pitch bend", "Velocity" };
 const juce::StringArray sendAsNames { "CC", "Note", "Both" };
 
+const juce::StringArray algorithmNames   { "Classic stepped", "Repeatable stepped", "Chaos", "LFO", "Probability LFO", "Downsampled LFO" };
+const juce::StringArray sliderMovesNames { "Rhythm", "Both", "Algorithm" };
+const juce::StringArray cvFromNames      { "Knob only", "CC 0 to 5 V", "CC -5 to 5 V", "Aftertouch", "Pitch bend", "Velocity" };
+const juce::StringArray tempoFromNames   { "Logic", "Tap", "S&H clock" };
+const juce::StringArray beatNames        { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16" };
+
+juce::String voltText (double v)
+{
+    const double r = std::round (v * 10.0) / 10.0;
+    return (r > 0.0 ? "+" : (r < 0.0 ? "-" : "")) + juce::String (std::fabs (r), 1) + " V";
+}
+
+juce::String sliderText (int alg, double slider)
+{
+    const juce::String percent = juce::String (juce::roundToInt (slider * 100.0)) + "%";
+    switch (alg)
+    {
+        case particlehold::algClassic:    return slider <= 0.0 ? juce::String ("no slew") : "slew " + percent;
+        case particlehold::algRepeatable: { const int n = particlehold::RandomEngine::loopSteps (slider); return juce::String (n) + (n == 1 ? " step" : " steps"); }
+        case particlehold::algChaos:      return "chaos " + juce::String (juce::roundToInt ((1.0 - slider) * 100.0)) + "%";
+        default: break;
+    }
+    const char* shapes[] = { "sine", "triangle", "ramp", "square", "inv. sine" };
+    const char* shorter[] = { "sine", "tri", "ramp", "square", "inv" };
+    const double x = slider * 4.0;
+    const int k = (int) (x + 0.5);
+    if (std::fabs (x - (double) k) < 0.06) return shapes[k];
+    return juce::String (shorter[(int) x]) + "-" + shorter[(int) x + 1];
+}
+
+juce::String cvText (int alg, double cv, bool locked)
+{
+    const int percent = juce::roundToInt (cv * 20.0);
+    const juce::String sign = (percent >= 0 ? "+" : "-") + juce::String (std::abs (percent)) + "%";
+    switch (alg)
+    {
+        case particlehold::algClassic:    return cv > 0.0 && percent > 0 ? "slew " + sign : "new steps " + juce::String (100 + juce::jmin (0, percent)) + "%";
+        case particlehold::algRepeatable: return locked ? "loop locked" : "locks at 4.7 V";
+        case particlehold::algChaos:      return "slider " + sign;
+        case particlehold::algDownsampledLfo:
+            if (cv < -0.05) return juce::String (particlehold::RandomEngine::stepsPerCycle (cv)) + " steps a cycle";
+            if (cv > 0.05)
+            {
+                const double r = particlehold::RandomEngine::freeStepRate (cv);
+                return r <= 0.0 ? juce::String ("stalled") : juce::String (r, r < 10.0 ? 1 : 0) + " steps a sec.";
+            }
+            return "smooth";
+        default: return "shape " + sign;
+    }
+}
+
 juce::String timeText (float ms)
 {
     if (ms < kSlewMinMs * 0.5f) return "Off";
@@ -57,13 +108,31 @@ namespace
     {
         l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, names, def));
     }
-    void addPercent (Layout& l, const char* id, const char* name, float def)
+    void addPercent (Layout& l, const char* id, const char* name, float def, int versionHint = 1)
     {
         l.add (std::make_unique<juce::AudioParameterFloat> (
-            juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 100.0f, 0.0f), def,
+            juce::ParameterID { id, versionHint }, name, juce::NormalisableRange<float> (0.0f, 100.0f, 0.0f), def,
             juce::AudioParameterFloatAttributes()
                 .withLabel ("%")
                 .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + "%"; })
+                .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
+    }
+    // The controls added in 0.3.0: version 2.
+    void addBool2 (Layout& l, const char* id, const char* name)
+    {
+        l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 2 }, name, false));
+    }
+    void addChoice2 (Layout& l, const char* id, const char* name, const juce::StringArray& names, int def)
+    {
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 2 }, name, names, def));
+    }
+    void addVolts2 (Layout& l, const char* id, const char* name)
+    {
+        l.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 2 }, name, juce::NormalisableRange<float> (-5.0f, 5.0f, 0.0f), 0.0f,
+            juce::AudioParameterFloatAttributes()
+                .withLabel ("V")
+                .withStringFromValueFunction ([] (float v, int) { return voltText (v); })
                 .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
     }
 }
@@ -103,6 +172,33 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     addBool (l, noiseOn, "Noise out", false);
     addBool (l, clockOn, "Clock out", true);
     addChoice (l, sendAs, "Send as", sendAsNames, 0);
+
+    // 0.3.0: the random section. Always added at the end.
+    addBool2 (l, randomOn, "Random out");
+    addBool2 (l, randomClockOn, "Random clock out");
+    addChoice2 (l, algorithm, "Random algorithm", algorithmNames, particlehold::algClassic);
+    addPercent (l, randomSlider, "Random slider", 0.0f, 2);
+    addChoice2 (l, sliderMoves, "Random slider moves", sliderMovesNames, particlehold::movesAlgorithm);
+    addBool2 (l, randomLock, "Random lock");
+    addVolts2 (l, randomCv, "Random CV");
+    addChoice2 (l, randomCvFrom, "Random CV from", cvFromNames, particlehold::cvKnobOnly);
+    l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { randomCvCc, 2 }, "Random CV CC", 0, 127, 1));
+    addVolts2 (l, randomOffset, "Random offset");
+    addPercent (l, randomLevel, "Random level", 100.0f, 2);
+    addChoice2 (l, randomTempoFrom, "Random tempo from", tempoFromNames, particlehold::tempoLogic);
+    addChoice2 (l, randomBeat, "Random beat", beatNames, 4);
+    {   // equal ratios for equal turns
+        constexpr float lo = (float) particlehold::kTempoMin, hi = (float) particlehold::kTempoMax;
+        juce::NormalisableRange<float> r (lo, hi,
+            [] (float, float, float x) { return lo * std::pow (hi / lo, juce::jlimit (0.0f, 1.0f, x)); },
+            [] (float, float, float v) { return std::log (juce::jlimit (lo, hi, v) / lo) / std::log (hi / lo); });
+        l.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { randomTempo, 2 }, "Random tempo", r, 120.0f,
+            juce::AudioParameterFloatAttributes()
+                .withLabel ("BPM")
+                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v < 100.0f ? 1 : 0) + " BPM"; })
+                .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
+    }
     return l;
 }
 
@@ -123,6 +219,21 @@ particlehold::Settings read (const juce::AudioProcessorValueTreeState& apvts)
     s.outOn[particlehold::outNoise]  = v (noiseOn) >= 0.5f;
     s.pulseOn[particlehold::kClockIndex] = v (clockOn) >= 0.5f;
     s.sendAs     = juce::jlimit (0, 2, juce::roundToInt (v (sendAs)));
+    auto& r = s.random;
+    r.outOn     = v (randomOn) >= 0.5f;
+    r.clockOn   = v (randomClockOn) >= 0.5f;
+    r.algorithm = juce::jlimit (0, 5, juce::roundToInt (v (algorithm)));
+    r.slider    = juce::jlimit (0.0, 1.0, (double) v (randomSlider) / 100.0);
+    r.moves     = juce::jlimit (0, 2, juce::roundToInt (v (sliderMoves)));
+    r.lock      = v (randomLock) >= 0.5f;
+    r.cv        = juce::jlimit (-5.0, 5.0, (double) v (randomCv));
+    r.cvSource  = juce::jlimit (0, 5, juce::roundToInt (v (randomCvFrom)));
+    r.cvCc      = juce::jlimit (0, 127, juce::roundToInt (v (randomCvCc)));
+    r.offset    = juce::jlimit (-5.0, 5.0, (double) v (randomOffset));
+    r.level     = juce::jlimit (0.0, 1.0, (double) v (randomLevel) / 100.0);
+    r.tempo     = juce::jlimit (0, 2, juce::roundToInt (v (randomTempoFrom)));
+    r.beat      = juce::jlimit (0, particlehold::kNumBeats - 1, juce::roundToInt (v (randomBeat)));
+    r.bpm       = (double) v (randomTempo);
     return s;
 }
 }

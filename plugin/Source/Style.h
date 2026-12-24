@@ -1,4 +1,4 @@
-// Tyche RVG's look, 0.2.0 (approved 2026-12-03): the particledots "gold sections" look, taken from Anamnesis 0.3.1.
+// Tyche RVG's look, 0.2.0 (approved 2026-12-03; widened for the random section in 0.3.0, approved 2026-12-24): the particledots "gold sections" look, taken from Anamnesis 0.3.1.
 // Black panel, gold hairline frames and flow lines, cream knob caps in gold range arcs, spaced capitals, the title in
 // Marcellus between two ornament lines, and blue lamps as the only colour (meaning on or chosen).
 
@@ -28,11 +28,23 @@ namespace PhStyle
 
     inline constexpr float dimAlpha = 0.38f;        // a control that does nothing at the moment (Source CC)
 
-    // The title is centred at x = 390 and must stay between titleLeft and titleRight at every window size (inside the
+    // Dim controls are drawn in dimmed colours, not with Component::setAlpha, which draws through a costly extra layer.
+    inline void setDim (juce::Component& c, bool dim)
+    {
+        if ((bool) c.getProperties().getWithDefault ("dim", false) == dim) return;
+        c.getProperties().set ("dim", dim);
+        c.repaint();
+    }
+    inline juce::Colour shade (const juce::Component& c, juce::Colour colour)
+    {
+        return (bool) c.getProperties().getWithDefault ("dim", false) ? panel().interpolatedWith (colour, dimAlpha) : colour;
+    }
+
+    // The title is centred at x = 660 and must stay between titleLeft and titleRight at every window size (inside the
     // two gold ornament lines; checked by particleholdCheck, also in the drawn pixels).
     inline const char* const titleString = "TYCHE RVG";
-    inline constexpr float titleLeft = 282.0f, titleRight = 498.0f, titleSize = 25.0f, titleBaseline = 34.0f;
-    inline constexpr float ornamentLeftEnd = 275.0f, ornamentRightStart = 505.0f;
+    inline constexpr float titleLeft = 552.0f, titleRight = 768.0f, titleSize = 25.0f, titleBaseline = 34.0f;
+    inline constexpr float ornamentLeftEnd = 545.0f, ornamentRightStart = 775.0f;
 
     // Space Grotesk (built in, so every Mac and the check measure the same). spacing = extra letter spacing in units.
     juce::Font font (float size, float spacing = 0.0f);

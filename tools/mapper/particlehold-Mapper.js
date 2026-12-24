@@ -1,10 +1,12 @@
-// Tyche RVG Mapper, for Logic's Scripter (MIDI FX). Version 0.2.0. (Tyche RVG was called particlehold in 0.1.0;
-// the 0.1.0 mapper still works with it: the MIDI numbers are the same.)
+// Tyche RVG Mapper, for Logic's Scripter (MIDI FX). Version 0.3.0. (Tyche RVG was called particlehold in 0.1.0.
+// The 0.1.0 and 0.2.0 mappers still work for Signal, Noise and Clock; Random and Random clock need this one.)
 //
 // Tyche RVG sends its outputs as MIDI CC on MIDI channel 13 (unless you changed it):
 //   Signal   CC 75 (coarse) + CC 76 (fine)   the held value (0 V is the middle, or the bottom with the rectifier on)
 //   Noise    CC 77 (coarse) + CC 78 (fine)   the white noise, a new value every few milliseconds
 //   Clock    CC 79   (127 while the clock is high, then 0)
+//   Random   CC 94 (coarse) + CC 95 (fine)   the random section (0 V is the middle)
+//   Random clock   CC 92   (127 at each pulse, then 0)
 // This script turns them into movements of knobs on any plugin BELOW it on the same channel strip (the instrument, or
 // an audio effect).
 //
@@ -16,11 +18,11 @@
 //   Tyche RVG in a MIDI FX slot, Scripter with the "Tyche RVG Mapper" preset in a slot below it.
 //   For each lane you want: pick a Source, open its Target menu, choose "Learn plug-in parameter" and move the knob
 //   you want to modulate. Min and Max set the range the knob will sweep (Max below Min turns it upside down).
-//   The Clock source jumps the knob from Min to Max while the clock is high. Need more than 8 lanes? Add a second
+//   The Clock and Random clock sources jump the knob from Min to Max while they are high. Need more than 8 lanes? Add a second
 //   Scripter with the same preset below the first.
 //
 // Tyche RVG's CC messages stop here, so they never reach the instrument. Everything else passes through unchanged:
-// your notes (and Tyche RVG's Clock note), and Bryn's, Hillside's, Ogdoad's and Strange Drift's CC, so their
+// your notes (and Tyche RVG's Clock and Random clock notes), and Bryn's, Hillside's, Ogdoad's and Strange Drift's CC, so their
 // mappers can sit on the same track. With all five: the plugins first, then their mappers in any order.
 
 var PluginParameters = [
@@ -28,8 +30,8 @@ var PluginParameters = [
 ];
 
 var LANES = 8;
-// This order is fixed: saved lanes keep their source.
-var SOURCES = ["Off", "Signal", "Noise", "Clock"];
+// This order is fixed: saved lanes keep their source. New sources are only added at the end.
+var SOURCES = ["Off", "Signal", "Noise", "Clock", "Random", "Random clock"];
 
 for (var lane = 1; lane <= LANES; lane++) {
     PluginParameters.push({ name: "Lane " + lane + " source", type: "menu", valueStrings: SOURCES, defaultValue: 0 });
@@ -45,10 +47,12 @@ var GATE_OF = [];     // on/off CC number -> source
 COARSE_OF[75] = 1; FINE_OF[76] = 1;   // Signal
 COARSE_OF[77] = 2; FINE_OF[78] = 2;   // Noise
 GATE_OF[79] = 3;                      // Clock
+COARSE_OF[94] = 4; FINE_OF[95] = 4;   // Random
+GATE_OF[92] = 5;                      // Random clock
 
 var channel = 13;
 var laneSource = [], laneMin = [], laneMax = [], laneTarget = [], laneLast = [];
-var coarse = [0, 0, 0];               // the latest coarse part of Signal and Noise (index = source)
+var coarse = [0, 0, 0, 0, 0];         // the latest coarse part of Signal, Noise and Random (index = source)
 var ready = false;
 
 for (var i = 0; i < LANES; i++) {

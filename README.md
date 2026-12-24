@@ -9,10 +9,9 @@ Instruō tágh (legacy version), a sample and hold module. It is not a copy, con
 not affiliated with Instruō. The tágh is an analog module with no published firmware; its manual was used only to
 understand what the controls do. The maths is our own. It follows Bryn and reuses its engine.
 
-Status: **version 0.2.0, finished** (the new name and the new look; nothing it does has changed). Tested in Logic on
-2026-12-03 on the Intel Mac: it works, with no issues detected. Version 0.1.0 was tested in Logic on 2026-11-22 on
-both Macs (Apple Silicon M4 and Intel): every step of the test worked as described. 0.2.0 has not been tried on the M4
-Mac.
+Status: **version 0.3.0, being tested** (the random section, inspired by the tágh version 2; off until switched on, and
+everything before it unchanged). Not yet tried in Logic. Version 0.2.0 was tested in Logic on 2026-12-03 on the Intel
+Mac, 0.1.0 on 2026-11-22 on both Macs (Apple Silicon M4 and Intel): they worked as described.
 
 ## What it does
 
@@ -59,10 +58,49 @@ Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal a
 - **The panel** shows, live: the last 4 seconds (the input faint, the output cream, a gold ring at each sample
   moment); the present value with its + and - lamps (brighter further from 0 V), the number and *holding / tracking /
   gliding*; the clock and track lamps; each output's level bar and lamp. See *The panel* below.
-- **Resizing**: drag the bottom-right corner; 80% to 200% (624 x 480 to 1560 x 1200), proportions locked, size saved
-  with the project.
+- **Resizing**: drag the bottom-right corner; 80% to 200% (1056 x 480 to 2640 x 1200), proportions locked, size saved
+  with the project. Projects saved by 0.1.0 and 0.2.0 open at the same scale (the window is wider: 1320 x 600 at 100%,
+  was 780 x 600), and never wider than the screen.
 
-## The panel (0.2.0)
+## The random section (0.3.0)
+
+Beside the sample and hold, on the right of the window: two more outputs, **Random** and **Random clock**, both off by
+default. With both off the section is asleep. It never changes what the sample and hold does or sends.
+
+- **Tempo** (what makes the beats):
+  - *Logic* (the default): the song's tempo and position; **Beat** sets a beat's length (4, 2 or 1 bars of 4/4, 1/2,
+    1/4, 1/8, 1/16). It runs only while Logic plays; Stop sends 0 V. Started in the middle of a beat, it waits for the
+    next one (the LFOs start at once, at their place in the beat).
+  - *Tap*: always runs, at the **Tempo** knob (10 to 300 BPM). Two presses of **Tap** set the knob and start the beat;
+    more in the same rhythm are averaged. The LFOs' speed, and a turned knob, glide to the new tempo in half a second.
+  - *S&H clock*: every sample moment of the sample and hold (notes, internal clock, Trigger button) is a beat. A beat's
+    length is the time between the last two. After the last one no more steps come; the LFOs run on.
+- **The slider and what it moves** (the module's three-way toggle):
+  - *Algorithm*: the slider sets the algorithm; one pulse a beat.
+  - *Rhythm*: the slider sets the rhythm: each beat is split into 1, 2, 3 or 4 equal pulses. 0%: always 1. Up to 33%:
+    1 or 2; up to 67%: 1 to 3; above: 1 to 4. At each beat the chance of a new pick is the slider's percentage. The
+    algorithm keeps the setting it had when the toggle went to Rhythm (saved with the project).
+  - *Both*: the slider sets both. Never faster than 40 pulses a second.
+- **Algorithms** (stepped ones step at each pulse) and **CV** (the knob, -5 to +5 V, plus what its menu adds: a
+  controller read as 0 to +5 V or as -5 to +5 V, aftertouch 0 to +5 V, pitch bend -5 to +5 V, or velocity 0 to +5 V):
+
+| Algorithm | Slider | CV |
+|---|---|---|
+| Classic stepped | slew: 0 to 100% of the step (at 100% it arrives as the next one comes) | up: adds slew. Down: the chance of a new step, 100% at 0 V to 0% at -5 V |
+| Repeatable stepped | the loop's length, 1 to 16 steps | 4.71 V or more locks the loop |
+| Chaos | up: plain steps; down: full chaos | adds to the slider (5 V = its whole length) |
+| LFO | sine, triangle, ramp, square, inverted sine, crossfading; one cycle a beat | adds to the slider and runs on into the upside-down shapes (falling saw at slider 50%, +5 V) |
+| Probability LFO | the same | the same; one cycle a pulse, so its speed follows the rhythm |
+| Downsampled LFO | the same shapes | down: steps tied to the cycle, 32 a cycle to 2 at -5 V. Up: free steps, 50 a second to 0.5; +5 V stalls it |
+
+- **Lock**: Repeatable repeats its last steps as a loop; the loop starts at its first step after Stop and is saved with
+  the project. The other algorithms freeze their output; the Random clock runs on.
+- **Offset, then Level**: (value + offset) x level, kept within -5 to +5 V. Level 0% is always 0 V. Offset +5 V and
+  Level 50% give 0 to +5 V.
+- **Random clock**: high for half of each pulse, at least 20 ms. It follows **Send as**.
+- 0 V is the middle (8192). Stop, bypass, Logic resetting the plugin: 0 V at once and the Random clock ended.
+
+## The panel (0.2.0, widened in 0.3.0)
 
 The particledots "gold sections" look, taken from Anamnesis 0.3.1: black, gold hairline frames, cream knob caps in
 gold range arcs, spaced capitals, the title in Marcellus between two ornament lines, and blue lamps as the only colour
@@ -102,12 +140,12 @@ The same rules as Bryn (its `Keys` is used unchanged):
 Logic has no CV. Signal and Noise go out as 14-bit CC pairs (16,384 steps instead of 128), the Clock as a CC (127 / 0),
 a note, or both, all on channel 13:
 
-| Output | Signal | Noise | Clock |
-|---|---|---|---|
-| coarse CC | 75 | 77 | 79 |
-| fine CC | 76 | 78 | |
-| note (Note / Both) | | | 48 (C2) |
-| from | 0.1.0 | 0.1.0 | 0.1.0 |
+| Output | Signal | Noise | Clock | Random | Random clock |
+|---|---|---|---|---|---|
+| coarse CC | 75 | 77 | 79 | 94 | 92 |
+| fine CC | 76 | 78 | | 95 | |
+| note (Note / Both) | | | 48 (C2) | | 49 (C#2) |
+| from | 0.1.0 | 0.1.0 | 0.1.0 | 0.3.0 | 0.3.0 |
 
 None of these numbers is used by Bryn (channel 14: CC 80-83, 90, notes 45-47), Hillside (channel 16: CC 3, 35, 9, 41,
 85-89, notes 40-44), Ogdoad (channel 16: CC 12-31, 44-63, 102-105, notes 36-39) or Strange Drift (channel 15:
@@ -118,7 +156,7 @@ instrument. The pairs are direct pairs (75 / 76, 77 / 78), as Bryn's 80 / 81.
 
 The **Tyche RVG Mapper** (a Scripter script, in the download as `Tyche RVG Mapper (paste into Scripter).txt`,
 source in `tools/mapper/particlehold-Mapper.js`) sits in a MIDI FX slot below particlehold. It has 8 lanes; each lane
-has a Source (Off, Signal, Noise, Clock), a Target (Logic's *Learn plug-in parameter*), and Min % / Max %. It moves the
+has a Source (Off, Signal, Noise, Clock, Random, Random clock), a Target (Logic's *Learn plug-in parameter*), and Min % / Max %. It moves the
 learnt knob on any plugin below it on the same channel strip and stops Tyche RVG's CC from reaching the instrument;
 everything else passes through, the other four plugins' CC included. The Clock source jumps the knob from Min to Max
 while high (Send as CC or Both). With the rectifier off, 0 V sits in the middle of Min..Max; with it on, at Min.
@@ -158,16 +196,37 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
 12. **The LED** (white positive, amber negative, brightness = amplitude): the panel's big light, the scope's colours
     and the Signal light.
 
+## The version 2 manual (0.3.0), and how it was read
+
+The random section follows the tágh version 2's manual (32 pages, 2023). It gives no maths; all of it here is our own.
+
+1. **Chaos** (page 16 says it "might flutter, cycle, wobble", give a random voltage or drift): **invented**. At each
+   step, with the chance the slider gives, one of five moves: a zigzag of 3 to 6 turns, 1 to 3 smooth waves, swings
+   that settle, a plain step, or a straight drift. The lower the slider, the wider the swings.
+2. **The rhythm**: the splits 1 to 4 are the ones the manual draws (page 7); the odds are ours.
+3. **Downsampled LFO, negative CV** (page 19): the text says nearly the same for both directions; the drawing marks
+   negative "BPM related". So negative ties the steps to the cycle, positive runs free. The patch on pages 29-30 sets
+   "steps per cycle" with a positive voltage, which fits the negative side better.
+4. **Lock voltage**: 4.71 V on page 15, +5 V on page 24. 4.71 here.
+5. **The toggle up** (page 8, "clocked by the tempo or random trigger signals"): the random triggers. What the
+   algorithm's own setting then is, the manual does not say: it stays where it was.
+6. **LFO phase**: not aligned to the beat on the module. With Logic's tempo it is here, so playback repeats.
+7. **Lock** joins two things: the gate that locks Repeatable, and the Tap button's lock of the output (page 11).
+8. **Clock In**: S&H clock. **CV In**: the CV knob and its menu.
+
 ## Left out
+
+- From version 2: stalling the clock (page 11 and 12 also differ on what the slider does then), the Shift button's
+  combinations, factory reset, the audio patches.
 
 - The audio patches (audio-rate downsampling, the slew as a low-pass filter on audio), audio-rate clocks, the noise as
   audio: MIDI carries none of these.
 - CV into the Signal input beyond the MIDI sources above.
-- The tágh V2.
 
 ## Later (not planned; only built if asked)
 
-- Clock synced to the project tempo.
+- The sample and hold clocked by the random section's tempo or its Random clock.
+- Tapping the tempo with a note or a pedal.
 - Every note-on as a new sample moment, even legato.
 - Separate up and down slew.
 - Bell-shaped noise (crowding near the middle).
@@ -177,7 +236,7 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
 
 | Folder | What it is |
 |---|---|
-| `engine/` | The engine. Plain C++, no plugin code. From Bryn 0.1.0, unchanged except the namespace: `Keys`, `Curve`. From Bryn with one addition (a rest value per output): `CcStream`. Adapted from Bryn: `Pulses` (the Clock output), `Engine`. New: `Clock` (the internal clock), `Noise`, `Glide` (the slew, on `Curve`), `Outputs.h` (the MIDI numbers). |
+| `engine/` | The engine. Plain C++, no plugin code. From Bryn 0.1.0, unchanged except the namespace: `Keys`, `Curve`. From Bryn with one addition (a rest value per output): `CcStream`. Adapted from Bryn: `Pulses` (the Clock output), `Engine`. New: `Clock` (the internal clock), `Noise`, `Glide` (the slew, on `Curve`), `Outputs.h` (the MIDI numbers). 0.3.0: `RandomEngine`, `RandomClockOut`. `frozen-0.2.0/` is an untouched copy of the 0.2.0 engine, for the test that nothing changed. |
 | `plugin/` | The plugin wrapper: what Logic sees (an AU MIDI effect), the list of controls (`Parameters`), and the panel (`PluginEditor`, `Style`). |
 | `check/` | `particleholdCheck`: a console program that tests the plugin layer without a host; `golden/` holds the control list and a saved state of each version. |
 | `tools/mapper/` | The Scripter mapper script. |
@@ -197,6 +256,12 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
   first sample, the later release ignored, bypass); 200 control changes while a key is held starting nothing; outputs
   switched off and channel changes; every step reaching the receiver at 40 Hz with a 1024 buffer; the 6 ms / 0.2%
   rule; the noise evenly spread; two stuck-note fuzzes of about 50,000 random events each; CPU and MIDI rate.
+- **Unchanged test** (0.3.0): the engine against the frozen 0.2.0 engine in 24 long random sessions (480,000 blocks),
+  half of them with the random section on and changing: every old message the same, in order, at the same sample.
+- **Random section test** (0.3.0): beats on the song's grid at every beat length, tempo, sample rate and buffer size;
+  cycles, jumps, tempo changes, starting mid-beat; Tap; the S&H clock; the rhythm's splits and odds; each algorithm's
+  slider and CV; every loop length; the lock voltage; the LFO shapes with no jumps; the downsampling steps; offset and
+  level; every CV source; switches and channels; the same result at every buffer size; two fuzzes of 60,000 blocks; CPU.
 - **Mapper test**: the real mapper script in a stand-in for Scripter, fed by the engine's real MIDI stream: Signal and
   Noise lanes value for value, Min / Max, upside down, 14-bit detail, the Clock source following the real Clock stream
   (and the Clock note passing to the instrument in Note and Both), Off lanes, the channel setting, notes and everyone
@@ -213,7 +278,7 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
   under the knobs, the Trigger button, the clock and track lights, the output lights, the scope, resizing limits, saved
   size). The run uploads pictures of the window (artifact **particlehold-window-pictures**).
 - **macOS build**: universal binary (Apple Silicon + Intel), ad-hoc signing, Apple's `auval -v aumi Phld Pdot`,
-  pluginval at strictness 5 (AU and VST3), and the package (installer identical to the shared one, INSTALL.txt with
+  pluginval at strictness 5 (AU and VST3; since 0.3.0 a failure of either turns the build red), and the package (installer identical to the shared one, INSTALL.txt with
   the mapper steps, the mapper).
 
 ## Getting the plugin
@@ -236,6 +301,8 @@ hold and track on noise about 170. The engine uses under 0.1% of one core at its
 Plugin code `Phld`, manufacturer `Pdot`, bundle id `com.particledots.particlehold`, AU type MIDI effect (`aumi`),
 target `particlehold`, engine library `particlehold_engine`. Parameter ids, in order: `mode`, `level`, `rectify`,
 `slew`, `rate`, `range`, `clock`, `source`, `sourceCc`, `trigger`, `outChannel`, `signalOn`, `noiseOn`, `clockOn`,
-`sendAs`. Saved with the project besides the parameters: `editorWidth`. The CC and note numbers above and the mapper's
+`sendAs`; added in 0.3.0: `randomOn`, `randomClockOn`, `algorithm`, `randomSlider`, `sliderMoves`, `randomLock`, `randomCv`,
+`randomCvFrom`, `randomCvCc`, `randomOffset`, `randomLevel`, `randomTempoFrom`, `randomBeat`, `randomTempo`. Saved with
+the project besides the parameters: `editorWidth` (the width of the left 780 units), `randomLoop`, `randomHeld`. The CC and note numbers above and the mapper's
 Source menu order are fixed too. These never change, so saved projects keep finding the plugin and its settings; new
 controls can only be added at the end.

@@ -5,7 +5,7 @@
 //      layout-<version>.txt for every version that shipped one.
 //   2. Projects saved by every earlier version (golden saved states, every control away from its default) load
 //      unchanged; the Trigger button never opens held.
-//   3. It is a MIDI effect: no audio buses, MIDI in and out, no latency, no tail, 15 controls, the defaults.
+//   3. It is a MIDI effect: no audio buses, MIDI in and out, no latency, no tail, 29 controls, the defaults.
 //   4. The MIDI path: everything passes unchanged and in order (notes keep channel, velocity and sample); Signal goes
 //      out on channel 13 as CC 75 / 76 at the note's sample, Noise as CC 77 / 78, the Clock as CC 79, note 48 or
 //      both; 0 V sent at the start; every source read from the real MIDI (pitch bend, 14-bit CC, aftertouch).
@@ -22,6 +22,8 @@
 //      control inside the window and moving only its own parameter, the Trigger button samples, the lights and the
 //      scope follow the engine. --snapshot <folder> writes pictures of it.
 //   9. The look: the title inside its area at every window size (also in the drawn pixels), every text fits.
+//  11. The random section (0.3.0): off in every older project and by default; follows Logic's song position; its CC,
+//      note and channel; a locked loop saved and reopened; the Tap button; stops; its panel.
 //  10. Drawing cost: the 30-times-a-second update is lighter than drawing the whole panel.
 
 #include "PluginEditor.h"
@@ -48,8 +50,9 @@ static int checks = 0, failures = 0;
         }                                                                  \
     } while (0)
 
-static constexpr int kNumControls = 15;
-static const char* const kVersions[] = { "0.1.0", "0.2.0" };   // every version that shipped a golden list and state
+static constexpr int kNumControls = 29;
+static const char* const kVersions[] = { "0.1.0", "0.2.0", "0.3.0" };   // every version with a golden list and state
+static int controlsIn (const juce::String& version) { return version == "0.1.0" || version == "0.2.0" ? 15 : 29; }
 static constexpr int kMiddle = particlehold::kMiddle14;
 
 static std::vector<juce::RangedAudioParameter*> allParams (ParticleholdProcessor& proc)
@@ -72,11 +75,13 @@ static void setReal (ParticleholdProcessor& proc, const char* id, float v)
 // A play head we can start and stop.
 struct FakePlayHead final : juce::AudioPlayHead
 {
-    bool playing = false;
+    bool playing = false, song = false;   // song: also gives the tempo and the song position, as Logic does
+    double bpm = 120.0, ppq = 0.0;
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
         info.setIsPlaying (playing);
+        if (song) { info.setBpm (bpm); info.setPpqPosition (ppq); }
         return info;
     }
 };
@@ -103,7 +108,12 @@ static bool isOurCc (const juce::MidiMessage& m)
 {
     if (! m.isController()) return false;
     const int n = m.getControllerNumber();
-    return n >= 75 && n <= 79;
+    return (n >= 75 && n <= 79) || n == 92 || n == 94 || n == 95;
+}
+static bool isRandomMessage (const juce::MidiMessage& m)
+{
+    if (m.isNoteOnOrOff()) return m.getNoteNumber() == 49;
+    return m.isController() && (m.getControllerNumber() == 92 || m.getControllerNumber() == 94 || m.getControllerNumber() == 95);
 }
 static bool isClockNote (const juce::MidiMessage& m) { return m.isNoteOnOrOff() && m.getNoteNumber() == 48; }
 
@@ -219,7 +229,7 @@ static void testControlList (const juce::File& goldenDir, bool writeGolden)
         juce::StringArray old;
         old.addLines (goldenDir.getChildFile (juce::String ("layout-") + version + ".txt").loadFileAsString());
         old.removeEmptyStrings();
-        CHECK (old.size() == kNumControls, "reference list %s has %d controls", version, old.size());
+        CHECK (old.size() == controlsIn (version), "reference list %s has %d controls", version, old.size());
         CHECK (now.size() >= old.size(), "control count %d is smaller than %s's %d", now.size(), version, old.size());
         int same = 0;
         for (int i = 0; i < old.size() && i < now.size(); ++i)
@@ -230,8 +240,8 @@ static void testControlList (const juce::File& goldenDir, bool writeGolden)
         CHECK (same == old.size(), "%d of %d controls identical to %s", same, old.size(), version);
         std::printf ("control list: %d controls, first %d identical to %s\n", now.size(), same, version);
     }
-    for (int i = kNumControls; i < now.size(); ++i)
-        CHECK (now[i].contains (" v2 "), "control added after 0.1.0 must be version 2: %s", now[i].toRawUTF8());
+    for (int i = 15; i < now.size(); ++i)
+        CHECK (now[i].contains (" v2 "), "control added after 0.2.0 must be version 2: %s", now[i].toRawUTF8());
 }
 
 // ------------------------------------------------------------------------------------------------ 2. old projects
@@ -249,15 +259,19 @@ static void testOldProjects (const juce::File& goldenDir)
         ParticleholdProcessor proc;
         proc.setStateInformation (mb.getData(), (int) mb.getSize());
         auto params = allParams (proc);
+        const int kThen = controlsIn (version);
         int same = 0;
-        for (int i = 0; i < kNumControls; ++i)
+        for (int i = 0; i < kThen; ++i)
         {
             auto* p = params[(size_t) i];
             const float want = p->paramID == PhParams::trigger ? 0.0f : goldenValue (p, i, version);
             if (std::abs (p->getValue() - want) < 1.0e-4f) ++same;
             else std::printf ("  %s: %f, saved %f\n", p->paramID.toRawUTF8(), p->getValue(), want);
         }
-        CHECK (same == kNumControls, "project saved by %s: %d of %d controls restored (the Trigger button released)", version, same, kNumControls);
+        CHECK (same == kThen, "project saved by %s: %d of %d controls restored (the Trigger button released)", version, same, kThen);
+        int atDefault = 0;
+        for (int i = kThen; i < kNumControls; ++i) atDefault += juce::approximatelyEqual (params[(size_t) i]->getValue(), params[(size_t) i]->getDefaultValue()) ? 1 : 0;
+        CHECK (atDefault == kNumControls - kThen, "project saved by %s: the newer controls at their defaults (the new outputs off)", version);
         CHECK (P (proc, PhParams::trigger)->getValue() < 0.5f, "a project never opens with the Trigger button held");
         juce::MemoryBlock again;
         proc.getStateInformation (again);
@@ -269,6 +283,20 @@ static void testOldProjects (const juce::File& goldenDir)
         CHECK (same2 == kNumControls, "save and reopen: %d of %d", same2, kNumControls);
         // Playing after loading it: the note samples, and the clock ends low.
         prepare (proc);
+        if (kThen == 15)
+        {   // Logic playing, notes and the clock running: the random section sends nothing
+            FakePlayHead ph; ph.playing = ph.song = true;
+            proc.setPlayHead (&ph);
+            int ours = 0;
+            for (int k = 0; k < 600; ++k)
+            {
+                for (auto& o : run (proc, one (k % 20 < 10 ? juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90) : juce::MidiMessage::noteOff (1, 60)), 512)) ours += isRandomMessage (o.m) ? 1 : 0;
+                ph.ppq += 512.0 * ph.bpm / 60.0 / 48000.0;
+            }
+            CHECK (ours == 0, "%s project playing for 6 s: nothing from the random section (%d)", version, ours);
+            proc.setPlayHead (nullptr);
+            proc.reset();
+        }
         runEmpty (proc, 2);
         setReal (proc, PhParams::clock, (float) particlehold::clockNotes);
         const unsigned before = edges (proc);
@@ -308,6 +336,10 @@ static void testFlags()
     CHECK (std::abs (slew->convertFrom0to1 (0.5f) - 223.6f) < 0.5f, "Slew: centre 224 ms");
     CHECK (std::abs (slew->getValueForText ("1.2 s") - slew->convertTo0to1 (1200.0f)) < 1e-4f && juce::exactlyEqual (slew->getValueForText ("off"), 0.0f), "typing 1.2 s, and Off");
     auto txt = [&] (const char* id) { return P (proc, id)->getCurrentValueAsText(); };
+    CHECK (P (proc, PhParams::randomOn)->getValue() < 0.5f && P (proc, PhParams::randomClockOn)->getValue() < 0.5f, "defaults: Random and Random clock off");
+    CHECK (txt (PhParams::algorithm) == "Classic stepped" && txt (PhParams::sliderMoves) == "Algorithm" && txt (PhParams::randomTempoFrom) == "Logic" && txt (PhParams::randomBeat) == "1/4"
+           && txt (PhParams::randomTempo) == "120 BPM" && txt (PhParams::randomCv) == "0.0 V" && txt (PhParams::randomCvFrom) == "Knob only" && txt (PhParams::randomLevel) == "100%",
+           "defaults of the random section (%s, %s)", txt (PhParams::randomTempo).toRawUTF8(), txt (PhParams::randomCv).toRawUTF8());
     CHECK (txt (PhParams::mode) == "Sample and hold" && txt (PhParams::clock) == "Notes" && txt (PhParams::source) == "Noise"
            && txt (PhParams::range) == "Low" && txt (PhParams::sendAs) == "CC" && txt (PhParams::level) == "100%" && txt (PhParams::rate) == "50%",
            "defaults: Sample and hold, Notes, Noise, Low, Send as CC, Level 100%%, Rate 50%%");
@@ -504,9 +536,9 @@ static void testAutomation()
         int perClock = 0;
         for (auto& o : out)
         {
-            if (o.m.isController() && (o.m.getControllerNumber() == 76 || o.m.getControllerNumber() == 78)) ++perFine[{ o.m.getChannel(), o.m.getControllerNumber() }];
+            if (o.m.isController() && (o.m.getControllerNumber() == 76 || o.m.getControllerNumber() == 78 || o.m.getControllerNumber() == 95)) ++perFine[{ o.m.getChannel(), o.m.getControllerNumber() }];
             if ((o.m.isController() && o.m.getControllerNumber() == 79) || isClockNote (o.m)) ++perClock;
-            notes += o.m.isNoteOnOrOff() && ! isClockNote (o.m) ? 1 : 0;
+            notes += o.m.isNoteOnOrOff() && ! isClockNote (o.m) && ! isRandomMessage (o.m) ? 1 : 0;
         }
         for (auto& [key, count] : perFine) bad += count > 1 ? 1 : 0;
         burst += perClock > 4 ? 1 : 0;
@@ -813,10 +845,10 @@ static void testPanel()
     ed->setSize (ParticleholdEditor::kWidth * 3 / 2, ParticleholdEditor::kHeight * 3 / 2);
     CHECK (ed->getWidth() == ParticleholdEditor::kWidth * 3 / 2, "panel resizes to 150%%");
     auto* cons = ed->getConstrainer();
-    CHECK (cons != nullptr && cons->getMinimumWidth() == 624 && cons->getMaximumWidth() == 1560 && std::abs (cons->getFixedAspectRatio() - 780.0 / 600.0) < 1e-9,
-           "size limits 624..1560 wide, proportions locked");
+    CHECK (cons != nullptr && cons->getMinimumWidth() == 1056 && cons->getMaximumWidth() == 2640 && std::abs (cons->getFixedAspectRatio() - 1320.0 / 600.0) < 1e-9,
+           "size limits 1056..2640 wide, proportions locked");
     const int savedWidth = (int) proc.getValueTreeState().state.getProperty (ParticleholdEditor::widthProperty, -1);
-    CHECK (savedWidth == ParticleholdEditor::kWidth * 3 / 2, "window size saved with the project (%d)", savedWidth);
+    CHECK (savedWidth == 780 * 3 / 2, "window size saved with the project, in the older versions' terms (%d)", savedWidth);
     proc.editorBeingDeleted (ed.get());
     ed.reset();
     juce::MemoryBlock mb;
@@ -849,7 +881,7 @@ static void testLook()
     CHECK (w > 120.0f && w <= titleRight - titleLeft, "title width %.1f fits its area (%.0f)", w, titleRight - titleLeft);
     std::printf ("title: %.1f of %.0f panel units\n", w, titleRight - titleLeft);
     int sizes = 0, bad = 0;
-    for (int width = ParticleholdEditor::kMinWidth; width <= ParticleholdEditor::kMaxWidth; width += 39)
+    for (int width = ParticleholdEditor::kMinWidth; width <= ParticleholdEditor::kMaxWidth; width += 66)
     {
         ed->setSize (width, ParticleholdEditor::heightForWidth (width));
         const float s = (float) ed->getWidth() / (float) ParticleholdEditor::kWidth;
@@ -873,7 +905,7 @@ static void testLook()
     auto look = [&] {
         log.clear();
         runEmpty (proc, 2);
-        panel.refreshTexts(); panel.getScope().refresh(); panel.getNow().refresh();
+        panel.refreshTexts(); panel.getScope().refresh(); panel.getNow().refresh(); panel.getRandomScope().refresh(); panel.getRandomNow().refresh();
         panel.getBackdrop().setBufferedToImage (false);
         fitLog = &log;
         ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
@@ -897,6 +929,29 @@ static void testLook()
         for (int v = 0; v <= 100; v += 4) { setReal (proc, PhParams::range, (float) r); setReal (proc, PhParams::rate, (float) v); setReal (proc, PhParams::level, (float) v); look(); }
     setReal (proc, PhParams::mode, 1.0f); setReal (proc, PhParams::rectify, 1.0f); setReal (proc, PhParams::noiseOn, 1.0f);
     panel.getTriggerButton().press (true); look(); panel.getTriggerButton().press (false);
+    setReal (proc, PhParams::randomOn, 1.0f); setReal (proc, PhParams::randomClockOn, 1.0f);
+    // The random section: every menu choice, every text under its slider and knobs, running and waiting.
+    for (int k = 0; k < 6; ++k) { setReal (proc, PhParams::randomCvFrom, (float) k); look(); }
+    for (int n = 0; n < 128; n += 3) { setReal (proc, PhParams::randomCvCc, (float) n); look(); }
+    setReal (proc, PhParams::randomCvFrom, 0.0f);
+    for (int k = 0; k < 7; ++k) { setReal (proc, PhParams::randomBeat, (float) k); look(); }
+    for (int tempo : { 2, 1 })
+        for (int alg = 0; alg < 6; ++alg)
+            for (int moves = 0; moves < 3; ++moves)
+                for (int v = 0; v <= 20; ++v)
+                {
+                    setReal (proc, PhParams::randomTempoFrom, (float) tempo);
+                    setReal (proc, PhParams::algorithm, (float) alg);
+                    setReal (proc, PhParams::sliderMoves, 1.0f);
+                    setReal (proc, PhParams::randomSlider, (float) v * 5.0f);
+                    runEmpty (proc, 1);
+                    setReal (proc, PhParams::sliderMoves, (float) moves);
+                    setReal (proc, PhParams::randomCv, -5.0f + 0.5f * (float) v);
+                    setReal (proc, PhParams::randomOffset, 5.0f - 0.5f * (float) v);
+                    setReal (proc, PhParams::randomTempo, 10.0f + 14.5f * (float) v);
+                    setReal (proc, PhParams::randomLock, (float) (v % 2));
+                    look();
+                }
     CHECK (tooWide == 0, "every text fits its room (%d drawn, %d too wide)", drawn, tooWide);
     std::printf ("texts: %d measured, %d too wide\n", drawn, tooWide);
     proc.editorBeingDeleted (ed.get());
@@ -914,8 +969,12 @@ static void testDrawingCost()
     setReal (proc, PhParams::range, 1.0f);
     setReal (proc, PhParams::rate, 40.0f);
     setReal (proc, PhParams::noiseOn, 1.0f);
+    // Both sections as busy as they get: the random section on a fast LFO.
+    setReal (proc, PhParams::randomOn, 1.0f);
+    setReal (proc, PhParams::randomTempoFrom, 1.0f);
+    setReal (proc, PhParams::algorithm, 3.0f);
     runEmpty (proc, 500);
-    for (int width : { 780, 1560 })
+    for (int width : { 1320, 2640 })
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditorAndMakeActive());
         auto* editor = dynamic_cast<ParticleholdEditor*> (ed.get());
@@ -955,6 +1014,105 @@ static void testDrawingCost()
     }
 }
 
+// ------------------------------------------------------------------------------------------------ 11. the random section
+
+static void testRandomSection()
+{
+    struct Rig
+    {
+        ParticleholdProcessor proc; FakePlayHead ph; std::vector<Out> all; std::vector<long long> at; long long pos = 0;
+        Rig() { ph.song = true; proc.setPlayHead (&ph); prepare (proc); }
+        ~Rig() { proc.setPlayHead (nullptr); }
+        void go (int blocks, bool bypassed = false)
+        {
+            for (int k = 0; k < blocks; ++k)
+            {
+                for (auto& o : run (proc, {}, 512, bypassed)) { all.push_back (o); at.push_back (pos + o.pos); }
+                pos += 512;
+                if (ph.playing) ph.ppq += 512.0 * ph.bpm / 60.0 / 48000.0;
+            }
+        }
+        void clear() { all.clear(); at.clear(); }
+        std::vector<int> steps() const
+        {
+            std::vector<int> v; int c = 0;
+            for (auto& o : all) if (o.m.isController()) { if (o.m.getControllerNumber() == 94) c = o.m.getControllerValue(); if (o.m.getControllerNumber() == 95) v.push_back (c * 128 + o.m.getControllerValue()); }
+            return v;
+        }
+    };
+    {   // Logic's tempo and song position
+        Rig r;
+        setReal (r.proc, PhParams::randomOn, 1.0f); setReal (r.proc, PhParams::randomClockOn, 1.0f);
+        r.go (50);
+        const auto quiet = r.steps();
+        CHECK (quiet.size() == 1 && quiet[0] == kMiddle && ! r.proc.getDisplay().randomRunning.load(), "Logic stopped: 0 V once, then it waits (%d)", (int) quiet.size());
+        r.clear(); const long long start = r.pos; r.ph.ppq = 8.0; r.ph.playing = true; r.go (470);   // 5 s = 10 beats
+        std::vector<long long> on; bool ch13 = true;
+        for (size_t i = 0; i < r.all.size(); ++i)
+            if (isRandomMessage (r.all[i].m)) { ch13 = ch13 && r.all[i].m.getChannel() == 13; if (r.all[i].m.getControllerNumber() == 92 && r.all[i].m.getControllerValue() == 127) on.push_back (r.at[i]); }
+        bool grid = on.size() == 11; for (size_t k = 0; grid && k < on.size(); ++k) grid = std::abs (on[k] - start - (long long) k * 24000) <= 1;
+        CHECK (grid && ch13, "Logic at 120: the Random clock on every beat of the song, channel 13 (%d in 5 s)", (int) on.size());
+        CHECK (r.steps().size() == 11, "and a new Random value at each (%d)", (int) r.steps().size());
+        r.clear(); r.ph.playing = false; r.go (100);
+        CHECK (r.steps().size() == 1 && r.steps()[0] == kMiddle && r.all[0].pos == 0 && ! r.proc.getDisplay().randomClockOn.load(), "Stop: 0 V at once, then silence");
+        setReal (r.proc, PhParams::sendAs, 1.0f); r.ph.playing = true; r.clear(); r.go (200); int ons = 0, offs = 0, ccs = 0;
+        for (auto& o : r.all) { ons += o.m.isNoteOn() && o.m.getNoteNumber() == 49 && o.m.getChannel() == 13 ? 1 : 0; offs += o.m.isNoteOff() && o.m.getNoteNumber() == 49 ? 1 : 0; ccs += o.m.isController() && o.m.getControllerNumber() == 92 ? 1 : 0; }
+        CHECK (ons >= 4 && offs >= ons - 1 && ccs == 0, "Send as Note: C#2 (%d on, %d off)", ons, offs);
+        r.go (20, true); CHECK (! r.proc.getDisplay().randomClockOn.load(), "bypass ends the note");
+    }
+    {   // a locked loop is saved with the project, also when Logic saves before playing
+        Rig r;
+        setReal (r.proc, PhParams::randomOn, 1.0f); setReal (r.proc, PhParams::algorithm, 1.0f); setReal (r.proc, PhParams::randomSlider, 100.0f * 7.0f / 15.0f);
+        r.ph.playing = true; r.go (900); setReal (r.proc, PhParams::randomLock, 1.0f); r.go (300); r.ph.playing = false; r.go (5);
+        auto played = [] (Rig& x) { x.clear(); x.ph.ppq = 0.0; x.ph.playing = true; x.go (94 * 8); x.ph.playing = false; x.go (2); auto v = x.steps(); return v; };
+        const auto a = played (r);
+        juce::MemoryBlock mb; r.proc.getStateInformation (mb);
+        Rig s; s.proc.setStateInformation (mb.getData(), (int) mb.getSize());
+        juce::MemoryBlock mb2; s.proc.getStateInformation (mb2);
+        Rig u; u.go (3); u.proc.setStateInformation (mb2.getData(), (int) mb2.getSize());
+        const auto b = played (u);
+        CHECK (a.size() > 16 && a == b, "a locked loop comes back with the project, from its first step (%d values)", (int) a.size());
+        CHECK (a.size() > 9 && a[0] == a[8] && a[1] == a[9] && a[0] != a[1], "and it is the 8 step loop");
+    }
+    {   // the slider's place for the algorithm, held while the toggle is on Rhythm, is saved too
+        Rig r; setReal (r.proc, PhParams::randomOn, 1.0f); setReal (r.proc, PhParams::randomSlider, 40.0f); r.go (2); setReal (r.proc, PhParams::sliderMoves, 0.0f); setReal (r.proc, PhParams::randomSlider, 90.0f); r.go (2);
+        juce::MemoryBlock mb; r.proc.getStateInformation (mb); Rig s; s.proc.setStateInformation (mb.getData(), (int) mb.getSize()); s.go (3);
+        CHECK (std::abs (s.proc.getDisplay().randomHeld.load() - 0.4f) < 0.001f, "the held slider comes back (%.2f)", s.proc.getDisplay().randomHeld.load());
+    }
+    {   // the panel: Tap, the texts, the lights
+        Rig r; r.go (2);
+        { RandomNowView v (r.proc); CHECK (v.status() == "off", "both outputs off: off"); }
+        setReal (r.proc, PhParams::randomOn, 1.0f); r.go (2);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (r.proc.createEditorAndMakeActive());
+        auto& panel = dynamic_cast<ParticleholdEditor*> (ed.get())->panel;
+        auto bpm = [&] { return P (r.proc, PhParams::randomTempo)->convertFrom0to1 (P (r.proc, PhParams::randomTempo)->getValue()); };
+        panel.getTapButton().press (1000.0); panel.getTapButton().press (1400.0);
+        CHECK (std::abs (bpm() - 120.0f) < 0.1f, "Tap does nothing while Logic sets the tempo");
+        CHECK (panel.getRandomNow().status() == "press play", "waiting for Logic: press play");
+        setReal (r.proc, PhParams::randomTempoFrom, 1.0f); r.go (20);
+        panel.getTapButton().press (5000.0); CHECK (std::abs (bpm() - 120.0f) < 0.1f, "one tap changes nothing");
+        const unsigned beats = r.proc.getDisplay().randomBeats.load();
+        panel.getTapButton().press (5400.0); r.go (1);
+        CHECK (std::abs (bpm() - 150.0f) < 0.2f && r.proc.getDisplay().randomBeats.load() == beats + 1, "two taps 0.4 s apart: 150 BPM, and the beat starts there (%.1f)", bpm());
+        panel.getRandomNow().refresh(); CHECK (panel.getRandomNow().beatLit(), "the beat light");
+        panel.getTapButton().press (5820.0); CHECK (bpm() > 145.0f && bpm() < 148.0f, "a third tap is averaged (%.1f)", bpm());
+        panel.getTapButton().press (6820.0); CHECK (std::abs (bpm() - 60.0f) < 0.1f, "a different gap starts afresh (%.1f)", bpm());
+        setReal (r.proc, PhParams::algorithm, 1.0f); setReal (r.proc, PhParams::randomSlider, 20.0f); r.go (1);
+        CHECK (panel.sliderLine() == "4 steps" && panel.cvLine() == "locks at 4.7 V", "texts: %s, %s", panel.sliderLine().toRawUTF8(), panel.cvLine().toRawUTF8());
+        setReal (r.proc, PhParams::randomLock, 1.0f); r.go (100); panel.getRandomNow().refresh();
+        CHECK (panel.getRandomNow().status() == "looping" && panel.cvLine() == "loop locked", "locked: looping");
+        panel.getRandomScope().refresh(); const auto pt = panel.getRandomScope().newest();
+        CHECK (pt.x > 0 && std::abs (pt.y - panel.getRandomScope().yOf (r.proc.getDisplay().randomOutput.load())) < 0.5f, "the random scope's newest point is the present value");
+        r.proc.editorBeingDeleted (ed.get());
+    }
+    {   // a window size saved by an older version opens at the same scale
+        ParticleholdProcessor p; p.getValueTreeState().state.setProperty (ParticleholdEditor::widthProperty, 702, nullptr);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditorAndMakeActive());
+        CHECK (ed->getWidth() == 1188 && ed->getHeight() == 540, "0.2.0's 90%% window opens at 90%% (%d x %d)", ed->getWidth(), ed->getHeight());
+        p.editorBeingDeleted (ed.get());
+    }
+}
+
 static void writeSnapshots (const juce::File& dir)
 {
     dir.createDirectory();
@@ -967,6 +1125,7 @@ static void writeSnapshots (const juce::File& dir)
         ed->setSize (width, ParticleholdEditor::heightForWidth (width));
         auto& panel = dynamic_cast<ParticleholdEditor*> (ed.get())->panel;
         panel.refreshTexts(); panel.getScope().refresh(); panel.getNow().refresh(); panel.getOutputLights().refresh();
+        panel.getRandomScope().refresh(); panel.getRandomNow().refresh();
         const auto image = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::PNGImageFormat png;
         juce::FileOutputStream os (dir.getChildFile (name));
@@ -985,15 +1144,15 @@ static void writeSnapshots (const juce::File& dir)
             runEmpty (p, 14);
         }
     };
-    shoot ("window-1-default.png", 780, [] (ParticleholdProcessor&) {});
-    shoot ("window-2-notes-sample-and-hold.png", 780, [&] (ParticleholdProcessor& p) { play (p, false); });
-    shoot ("window-3-slew-300ms.png", 780, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::slew, 300.0f); play (p, true); });
-    shoot ("window-4-hold-and-track-held.png", 780, [&] (ParticleholdProcessor& p) {
+    shoot ("window-1-default.png", 1320, [] (ParticleholdProcessor&) {});
+    shoot ("window-2-notes-sample-and-hold.png", 1320, [&] (ParticleholdProcessor& p) { play (p, false); });
+    shoot ("window-3-slew-300ms.png", 1320, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::slew, 300.0f); play (p, true); });
+    shoot ("window-4-hold-and-track-held.png", 1320, [&] (ParticleholdProcessor& p) {
         setReal (p, PhParams::mode, (float) particlehold::modeHoldTrack);
         setReal (p, PhParams::slew, 40.0f);
         play (p, false);
     });
-    shoot ("window-5-internal-rectified-noise-out.png", 780, [&] (ParticleholdProcessor& p) {
+    shoot ("window-5-internal-rectified-noise-out.png", 1320, [&] (ParticleholdProcessor& p) {
         setReal (p, PhParams::clock, (float) particlehold::clockInternal);
         setReal (p, PhParams::range, 1.0f);
         setReal (p, PhParams::rate, 40.0f);
@@ -1002,15 +1161,33 @@ static void writeSnapshots (const juce::File& dir)
         setReal (p, PhParams::noiseOn, 1.0f);
         runEmpty (p, 400);
     });
-    shoot ("window-6-small-80.png", 624, [&] (ParticleholdProcessor& p) { play (p, false); });
-    shoot ("window-7-send-as-note-source-cc.png", 780, [&] (ParticleholdProcessor& p) {
+    shoot ("window-6-small-80.png", 1056, [&] (ParticleholdProcessor& p) { play (p, false); });
+    shoot ("window-7-send-as-note-source-cc.png", 1320, [&] (ParticleholdProcessor& p) {
         setReal (p, PhParams::sendAs, 1.0f);
         setReal (p, PhParams::source, (float) particlehold::sourceCc);
         setReal (p, PhParams::sourceCc, 20.0f);
         play (p, false);
     });
-    shoot ("window-8-send-as-both-ch3.png", 780, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::sendAs, 2.0f); setReal (p, PhParams::outChannel, 3.0f); play (p, false); });
-    shoot ("window-9-large-200.png", 1560, [&] (ParticleholdProcessor& p) { play (p, false); });
+    shoot ("window-8-send-as-both-ch3.png", 1320, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::sendAs, 2.0f); setReal (p, PhParams::outChannel, 3.0f); play (p, false); });
+    shoot ("window-9-large-200.png", 2640, [&] (ParticleholdProcessor& p) { play (p, false); });
+    // The random section running with Logic at 120 BPM.
+    auto song = [] (ParticleholdProcessor& p, int alg, int moves, float slider, float cv) {
+        static FakePlayHead ph;
+        ph.playing = ph.song = true; ph.ppq = 0.0;
+        p.setPlayHead (&ph);
+        setReal (p, PhParams::randomOn, 1.0f); setReal (p, PhParams::randomClockOn, 1.0f);
+        setReal (p, PhParams::algorithm, (float) alg); setReal (p, PhParams::sliderMoves, (float) moves);
+        setReal (p, PhParams::randomSlider, slider); setReal (p, PhParams::randomCv, cv);
+        for (int k = 0; k < 520; ++k) { run (p, {}, 512); ph.ppq += 512.0 * 2.0 / 48000.0; }
+        p.setPlayHead (nullptr);
+    };
+    shoot ("random-1-classic-both.png", 1320, [&] (ParticleholdProcessor& p) { song (p, 0, 1, 45.0f, 0.0f); });
+    shoot ("random-2-repeatable-locked.png", 1320, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::randomLock, 1.0f); song (p, 1, 2, 20.0f, 0.0f); });
+    shoot ("random-3-chaos.png", 1320, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::randomBeat, 3.0f); song (p, 2, 2, 0.0f, 0.0f); });
+    shoot ("random-4-lfo-triangle.png", 1320, [&] (ParticleholdProcessor& p) { song (p, 3, 2, 25.0f, 0.0f); });
+    shoot ("random-5-probability-lfo.png", 1320, [&] (ParticleholdProcessor& p) { song (p, 4, 0, 100.0f, 0.0f); });
+    shoot ("random-6-downsampled-lfo.png", 1320, [&] (ParticleholdProcessor& p) { song (p, 5, 2, 25.0f, -2.5f); });
+    shoot ("random-7-tap-tempo-both.png", 1056, [&] (ParticleholdProcessor& p) { setReal (p, PhParams::randomTempoFrom, 1.0f); setReal (p, PhParams::sendAs, 2.0f); setReal (p, PhParams::randomCvFrom, 2.0f); song (p, 0, 1, 80.0f, 0.0f); });
 }
 
 int main (int argc, char** argv)
@@ -1034,6 +1211,7 @@ int main (int argc, char** argv)
     fuzz (4242, true);
     testPanel();
     testLook();
+    testRandomSection();
     testDrawingCost();
     std::printf ("plugin checks: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

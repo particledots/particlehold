@@ -11,6 +11,7 @@ ParticleholdProcessor::ParticleholdProcessor()
     // Each copy of the plugin gets its own noise.
     engine.setSeed ((std::uint64_t) juce::Random::getSystemRandom().nextInt64() ^ (std::uint64_t) juce::Time::getHighResolutionTicks());
     engine.prepare (48000.0);
+    engine.randomSection().getLoop (keptLoop);
 }
 
 bool ParticleholdProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -45,15 +46,37 @@ void ParticleholdProcessor::process (juce::MidiBuffer& midi, int numSamples)
     wasBypassed = false;
 
     if (pendingRest.exchange (false)) engine.panic();
+    particlehold::Transport transport;   // for the random section's Logic tempo; not playing if Logic says nothing
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             const bool playing = pos->getIsPlaying();
             if (wasPlaying && ! playing) engine.panic();   // transport stop: rest at the first stopped block
             wasPlaying = playing;
+            transport.playing = playing;
+            if (const auto bpm = pos->getBpm()) transport.bpm = *bpm;
+            if (const auto ppq = pos->getPpqPosition()) { transport.ppq = *ppq; transport.hasPpq = true; }
+            if (const auto loop = pos->getLoopPoints())
+            {
+                transport.looping = pos->getIsLooping();
+                transport.loopStart = loop->ppqStart;
+                transport.loopEnd = loop->ppqEnd;
+            }
         }
 
-    engine.setSettings (PhParams::read (apvts));
+    engine.setTransport (transport);
+    auto settings = PhParams::read (apvts);
+    settings.random.taps = taps.load();
+    engine.setSettings (settings);
+    {
+        const juce::SpinLock::ScopedTryLockType lock (keepLock);
+        if (lock.isLocked() && keptLoaded)
+        {
+            engine.randomSection().setLoop (keptLoop);
+            engine.randomSection().setHeldSlider (keptHeld);
+            keptLoaded = false;
+        }
+    }
 
     using IE = particlehold::InputEvent;
     out.clear();
@@ -97,7 +120,9 @@ void ParticleholdProcessor::processBypassed (juce::MidiBuffer& midi, int numSamp
     if (! wasBypassed) engine.panic();
     wasBypassed = true;
     pendingRest = false;
-    engine.setSettings (PhParams::read (apvts));
+    auto settings = PhParams::read (apvts);
+    settings.random.taps = taps.load();
+    engine.setSettings (settings);
     sink.out = &midi;
     sink.last = juce::jmax (0, numSamples - 1);
     engine.flushOnly (numSamples, sink);
@@ -130,6 +155,37 @@ void ParticleholdProcessor::publish()
         display.scopeEdge[slot].store (p.edge);
     }
     display.scopeCount.store (made);
+
+    const auto& random = engine.randomSection();
+    display.randomOutput.store ((float) random.output());
+    display.randomCv.store ((float) random.cvNow());
+    display.randomRunning.store (random.running());
+    display.randomAsleep.store (random.asleep());
+    display.randomLocked.store (random.locked());
+    display.randomGliding.store (random.gliding());
+    display.randomBeats.store (random.beats());
+    display.randomClockOn.store (random.clockOut().isOn());
+    display.randomSent.store (random.ccStream().lastSent (0));
+    const auto randomMade = random.scopeCount();
+    auto randomFrom = display.randomScopeCount.load();
+    if (randomMade > randomFrom + (unsigned long long) ParticleholdDisplay::kScope) randomFrom = randomMade - (unsigned long long) ParticleholdDisplay::kScope;
+    for (auto k = randomFrom; k < randomMade; ++k)
+    {
+        const auto& p = random.scopePoint (k);
+        const auto slot = (size_t) (k % (unsigned long long) ParticleholdDisplay::kScope);
+        display.randomScope[slot].store (p.output);
+        display.randomTick[slot].store (p.beat ? 2 : (p.pulse ? 1 : 0));
+    }
+    display.randomScopeCount.store (randomMade);
+    {
+        const juce::SpinLock::ScopedTryLockType lock (keepLock);
+        if (lock.isLocked() && ! keptLoaded)
+        {
+            random.getLoop (keptLoop);
+            keptHeld = random.heldSlider();
+            display.randomHeld.store ((float) keptHeld);
+        }
+    }
     display.blocks.fetch_add (1);
 }
 
@@ -139,6 +195,13 @@ void ParticleholdProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("pluginVersion", JucePlugin_VersionString);
+        {
+            const juce::SpinLock::ScopedLockType lock (keepLock);
+            juce::StringArray steps;
+            for (float v : keptLoop) steps.add (juce::String (v, 6));
+            xml->setAttribute ("randomLoop", steps.joinIntoString (" "));
+            xml->setAttribute ("randomHeld", keptHeld);
+        }
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -151,6 +214,16 @@ void ParticleholdProcessor::setStateInformation (const void* data, int sizeInByt
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             // The Trigger button is a momentary button: a project never opens with it held.
             if (auto* p = apvts.getParameter (PhParams::trigger)) p->setValueNotifyingHost (0.0f);
+            // 0.3.0 and later: the loop and the held slider (older projects have neither).
+            const auto steps = juce::StringArray::fromTokens (xml->getStringAttribute ("randomLoop"), " ", "");
+            if (steps.size() == particlehold::kLoopSize)
+            {
+                const juce::SpinLock::ScopedLockType lock (keepLock);
+                for (int i = 0; i < particlehold::kLoopSize; ++i) keptLoop[i] = juce::jlimit (-1.0f, 1.0f, steps[i].getFloatValue());
+                keptHeld = juce::jlimit (0.0, 1.0, xml->getDoubleAttribute ("randomHeld"));
+                display.randomHeld.store ((float) keptHeld);
+                keptLoaded = true;
+            }
         }
 }
 

@@ -33,6 +33,11 @@ namespace particlehold
     inline constexpr int kPulseVelocity = 100;
     inline constexpr double kPulseSeconds = 0.020;   // the shortest gate
 
+    // Added in 0.3.0: the random section's two outputs. Random: a direct 14-bit pair. Random clock: CC and / or note, as
+    // the Clock (it follows the same "Send as"). Unused by the four plugins above too.
+    inline constexpr int kRandomCoarseCc = 94, kRandomFineCc = 95;
+    inline constexpr int kRandomClockCc = 92, kRandomClockNote = 49;   // C#2
+
     // "Send as" (the control's menu order): CC, Note, Both.
     enum SendAs { sendAsCc = 0, sendAsNote = 1, sendAsBoth = 2 };
 

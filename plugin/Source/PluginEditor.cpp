@@ -29,13 +29,13 @@ namespace
         g.drawEllipse (x - 2.6f, y - 2.6f, 5.2f, 5.2f, 0.9f);
     }
     // A section's frame with its title set into the top line.
-    void frame (juce::Graphics& g, float x, float y, float w, float h, const juce::String& title, bool centred)
+    void frame (juce::Graphics& g, float x, float y, float w, float h, const juce::String& title, bool centred, bool right = false)
     {
         g.setColour (gold());
         g.drawRoundedRectangle (x, y, w, h, 10.0f, 0.9f);
         const auto f = font (11.0f, 2.0f);
         const float tw = widthOf (title, f);
-        const float tx = centred ? x + w * 0.5f - tw * 0.5f : x + 18.0f;
+        const float tx = centred ? x + w * 0.5f - tw * 0.5f : (right ? x + w - 18.0f - tw : x + 18.0f);
         g.setColour (PhStyle::panel());
         g.fillRect (tx - 6.0f, y - 5.0f, tw + 12.0f, 10.0f);
         textIn (g, title, f, tx, y + 4.0f, goldText(), juce::Justification::centredLeft, w - 36.0f);
@@ -267,9 +267,15 @@ LevelBar::LevelBar (ParticleholdProcessor& p, int o) : proc (p), output (o)
     startTimerHz (30);
 }
 
+int LevelBar::sent() const
+{
+    const auto& d = proc.getDisplay();
+    return output == kRandom ? d.randomSent.load() : d.sent[output].load();
+}
+
 void LevelBar::timerCallback()
 {
-    const int v = proc.getDisplay().sent[output].load();
+    const int v = sent();
     const bool rc = proc.getDisplay().rectified.load();
     if (v != shownValue || rc != shownRect) { shownValue = v; shownRect = rc; repaint(); }
 }
@@ -279,7 +285,7 @@ void LevelBar::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
     const auto track = b.withSizeKeepingCentre (b.getWidth() - 0.6f, 9.0f);
-    const int v = proc.getDisplay().sent[output].load();
+    const int v = sent();
     const bool rect = output == particlehold::outSignal && proc.getDisplay().rectified.load();
     const float x = track.getX() + 2.0f, w = track.getWidth() - 4.0f;
     const float zero = rect ? 0.0f : 0.5f;
@@ -338,6 +344,148 @@ void OutputLights::paint (juce::Graphics& g)
     for (int k = 0; k < 3; ++k) drawLamp (g, x, (float) (ParticleholdPanel::kRowY[k] - kTop), shown[k], 4.2f);
 }
 
+// ================================================================================================ random section
+RandomScopeView::RandomScopeView (ParticleholdProcessor& p) : proc (p)
+{
+    setInterceptsMouseClicks (false, false);
+    startTimerHz (30);
+}
+
+void RandomScopeView::timerCallback()
+{
+    const auto c = proc.getDisplay().randomScopeCount.load();
+    if (c != shownCount) { shownCount = c; repaint(); }
+}
+
+juce::Point<float> RandomScopeView::newest() const
+{
+    const auto& d = proc.getDisplay();
+    const auto c = d.randomScopeCount.load();
+    if (c == 0) return { -1.0f, -1.0f };
+    return { (float) kWidth - 10.0f, yOf (d.randomScope[(size_t) ((c - 1) % (unsigned long long) ParticleholdDisplay::kScope)].load()) };
+}
+
+// The boxes, "+", "0 V" and the legend are fixed artwork.
+void RandomScopeView::paint (juce::Graphics& g)
+{
+    const auto& d = proc.getDisplay();
+    const float y0 = yOf (0.5f);
+    juce::RectangleList<float> dashes;
+    for (float x = 28.0f; x < (float) kWidth - 10.0f; x += 8.0f) dashes.addWithoutMerging ({ x, y0 - 0.45f, 4.0f, 0.9f });
+    g.setColour (gold().withAlpha (0.55f));
+    g.fillRectList (dashes);
+
+    const auto count = d.randomScopeCount.load();
+    if (count == 0) return;
+    const int n = (int) juce::jmin ((unsigned long long) kPoints, count);
+    const float step = (float) (kWidth - 38) / (float) (kPoints - 1);
+    auto slotOf = [&] (int i) { return (size_t) ((count - (unsigned long long) (n - i)) % (unsigned long long) ParticleholdDisplay::kScope); };
+    auto xOf = [&] (int i) { return 28.0f + (float) (kPoints - n + i) * step; };
+    juce::Path path;
+    juce::RectangleList<float> beats, others;
+    float lastY = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto s = slotOf (i);
+        const float x = xOf (i), y = yOf (d.randomScope[s].load());
+        if (i == 0) path.startNewSubPath (x, y);
+        else if (i == n - 1 || ! juce::exactlyEqual (y, lastY) || ! juce::exactlyEqual (y, yOf (d.randomScope[slotOf (i + 1)].load()))) path.lineTo (x, y);   // flat runs: two points
+        lastY = y;
+        const int tick = d.randomTick[s].load();
+        if (tick == 2)      beats.addWithoutMerging ({ x - 0.8f, 137.0f, 1.6f, 18.0f });
+        else if (tick == 1) others.addWithoutMerging ({ x - 0.6f, 143.0f, 1.2f, 12.0f });
+    }
+    g.setColour (PhStyle::text());
+    g.fillRectList (beats);
+    g.strokePath (path, juce::PathStrokeType (1.8f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+    g.setColour (goldText());
+    g.fillRectList (others);
+}
+
+RandomNowView::RandomNowView (ParticleholdProcessor& p) : proc (p)
+{
+    setInterceptsMouseClicks (false, false);
+    seenBeats = proc.getDisplay().randomBeats.load();
+    startTimerHz (30);
+}
+
+juce::String RandomNowView::status() const
+{
+    const auto& d = proc.getDisplay();
+    if (d.randomAsleep.load())    return "off";
+    if (! d.randomRunning.load()) return choice (proc, PhParams::randomTempoFrom) == particlehold::tempoLogic ? "press play" : "waiting";
+    if (d.randomLocked.load())    return choice (proc, PhParams::algorithm) == particlehold::algRepeatable ? "looping" : "frozen";
+    if (d.randomGliding.load())   return "gliding";
+    return choice (proc, PhParams::algorithm) <= particlehold::algRepeatable ? "holding" : "moving";
+}
+
+void RandomNowView::timerCallback()
+{
+    const auto& d = proc.getDisplay();
+    const unsigned b = d.randomBeats.load();
+    if (b != seenBeats) { seenBeats = b; beatHold = 3; }
+    else if (beatHold > 0) --beatHold;
+    const bool beat = beatHold > 0, lock = d.randomLocked.load();
+    const float o = std::round (d.randomOutput.load() * 500.0f) / 500.0f;
+    const auto st = status();
+    if (beat != beatShown || lock != lockShown || st != shownStatus || ! juce::exactlyEqual (o, shownOut))
+    {
+        beatShown = beat; lockShown = lock; shownStatus = st; shownOut = o;
+        repaint();
+    }
+}
+
+void RandomNowView::paint (juce::Graphics& g)
+{
+    const float v = NowView::volts (proc.getDisplay().randomOutput.load(), false);
+    drawLamp (g, 22.0f, 35.0f, v > 0.0f ? v : 0.0f, 7.5f);
+    drawLamp (g, 22.0f, 73.0f, v < 0.0f ? -v : 0.0f, 7.5f);
+    textIn (g, (v >= 0.0f ? "+" : minusSign()) + juce::String (std::fabs (v), 2), font (22.0f), 80.0f, 56.0f, PhStyle::text(), juce::Justification::centred, 84.0f);
+    textIn (g, status().toUpperCase(), font (11.0f, 1.2f), 80.0f, 75.0f, muted(), juce::Justification::centred, 86.0f);
+    drawLamp (g, 18.0f, 120.0f, beatShown ? 1.0f : 0.0f);
+    drawLamp (g, 18.0f, 142.0f, lockShown ? 1.0f : 0.0f);
+    textIn (g, "BEAT", font (11.0f, 1.6f), 32.0f, 124.0f, beatShown ? PhStyle::text() : soft(), juce::Justification::centredLeft, 88.0f);
+    textIn (g, "LOCKED", font (11.0f, 1.6f), 32.0f, 146.0f, lockShown ? PhStyle::text() : soft(), juce::Justification::centredLeft, 88.0f);
+}
+
+TapButton::TapButton (ParticleholdProcessor& p) : proc (p)
+{
+    seenBeats = proc.getDisplay().randomBeats.load();
+    startTimerHz (30);
+}
+
+void TapButton::press (double ms)
+{
+    if (choice (proc, PhParams::randomTempoFrom) != particlehold::tempoTap) return;
+    const double bpm = tapTempo.press (ms);
+    if (bpm <= 0.0) return;
+    auto* p = proc.getValueTreeState().getParameter (PhParams::randomTempo);
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 ((float) bpm));
+    p->endChangeGesture();
+    proc.tapped();
+}
+
+void TapButton::timerCallback()
+{
+    const unsigned b = proc.getDisplay().randomBeats.load();
+    if (b != seenBeats) { seenBeats = b; hold = 3; }
+    else if (hold > 0) --hold;
+    const bool l = hold > 0 && choice (proc, PhParams::randomTempoFrom) == particlehold::tempoTap;
+    if (l != lit) { lit = l; repaint(); }
+}
+
+void TapButton::paint (juce::Graphics& g)
+{
+    const float cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f, r = 19.0f;
+    const bool on = lit || pressed;
+    if (on) { g.setColour (lamp().withAlpha (0.16f)); g.fillEllipse (cx - 25.0f, cy - 25.0f, 50.0f, 50.0f); }
+    g.setColour (shade (*this, on ? lampFill() : skirt()));
+    g.fillEllipse (cx - r, cy - r, 2.0f * r, 2.0f * r);
+    g.setColour (shade (*this, on ? lamp() : gold()));
+    g.drawEllipse (cx - r, cy - r, 2.0f * r, 2.0f * r, on ? 1.4f : 1.1f);
+}
+
 // ================================================================================================ panel
 ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
     : proc (p), scope (p),
@@ -348,7 +496,12 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
       sendAs (*p.getValueTreeState().getParameter (PhParams::sendAs), { "CC", "NOTE", "BOTH" }, Segmented::Kind::Pill),
       triggerButton (p), now (p),
       signalBar (p, particlehold::outSignal), noiseBar (p, particlehold::outNoise),
-      outputLights (p)
+      outputLights (p), randomScope (p), randomNow (p),
+      algorithmList (*p.getValueTreeState().getParameter (PhParams::algorithm), { "CLASSIC STEPPED", "REPEATABLE STEPPED", "CHAOS", "LFO", "PROBABILITY LFO", "DOWNSAMPLED LFO" }, Segmented::Kind::List),
+      movesSwitch (*p.getValueTreeState().getParameter (PhParams::sliderMoves), { "RHYTHM", "BOTH", "ALGORITHM" }, Segmented::Kind::List),
+      lockSwitch (*p.getValueTreeState().getParameter (PhParams::randomLock), { "OFF", "ON" }, Segmented::Kind::Pill),
+      tempoSwitch (*p.getValueTreeState().getParameter (PhParams::randomTempoFrom), { "LOGIC", "TAP", "S&H CLOCK" }, Segmented::Kind::List),
+      tapButton (p), randomBar (p, LevelBar::kRandom)
 {
     setLookAndFeel (&lnf);
     auto& vts = proc.getValueTreeState();
@@ -396,6 +549,44 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
     addAndMakeVisible (signalBar);
     addAndMakeVisible (noiseBar);
     addAndMakeVisible (outputLights);
+
+    // The random section.
+    addAndMakeVisible (randomScope);
+    addAndMakeVisible (randomNow);
+    for (auto* s : { &algorithmList, &movesSwitch, &lockSwitch, &tempoSwitch }) addAndMakeVisible (*s);
+    randomSlider.setSliderStyle (juce::Slider::LinearVertical);
+    randomSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    randomSlider.setName (PhParams::randomSlider);
+    addAndMakeVisible (randomSlider);
+    struct Knob { juce::Slider* s; const char* id; std::unique_ptr<SliderAttachment>* att; double reset; };
+    for (const Knob& k : { Knob { &cvKnob, PhParams::randomCv, &cvAtt, 0.0 }, Knob { &tempoKnob, PhParams::randomTempo, &tempoAtt, 120.0 },
+                           Knob { &offsetKnob, PhParams::randomOffset, &offsetAtt, 0.0 }, Knob { &randomLevelKnob, PhParams::randomLevel, &randomLevelAtt, 100.0 } })
+    {
+        k.s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        k.s->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        k.s->setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+        k.s->setName (k.id);
+        addAndMakeVisible (*k.s);
+        *k.att = std::make_unique<SliderAttachment> (vts, k.id, *k.s);
+        k.s->setDoubleClickReturnValue (true, k.reset);
+    }
+    randomSliderAtt = std::make_unique<SliderAttachment> (vts, PhParams::randomSlider, randomSlider);
+    randomSlider.setDoubleClickReturnValue (true, 0.0);
+    cvFromBox.addItemList (PhParams::cvFromNames, 1);
+    for (int n = 0; n < 128; ++n) cvCcBox.addItem (PhParams::ccName (n), n + 1);
+    beatBox.addItemList (PhParams::beatNames, 1);
+    for (auto* b : { &cvFromBox, &cvCcBox, &beatBox }) addAndMakeVisible (*b);
+    cvFromAtt = std::make_unique<ComboAttachment> (vts, PhParams::randomCvFrom, cvFromBox);
+    cvCcAtt   = std::make_unique<ComboAttachment> (vts, PhParams::randomCvCc, cvCcBox);
+    beatAtt   = std::make_unique<ComboAttachment> (vts, PhParams::randomBeat, beatBox);
+    addAndMakeVisible (tapButton);
+    randomOn.setButtonText ("RANDOM");
+    randomClockOn.setButtonText ("RND CLOCK");
+    addAndMakeVisible (randomOn);
+    addAndMakeVisible (randomClockOn);
+    randomOnAtt      = std::make_unique<ButtonAttachment> (vts, PhParams::randomOn, randomOn);
+    randomClockOnAtt = std::make_unique<ButtonAttachment> (vts, PhParams::randomClockOn, randomClockOn);
+    addAndMakeVisible (randomBar);
     startTimerHz (10);
     timerCallback();
 }
@@ -411,6 +602,11 @@ std::vector<ParticleholdPanel::ControlInfo> ParticleholdPanel::controls()
         { &triggerButton, PhParams::trigger }, { &channelBox, PhParams::outChannel },
         { &outOn[0], PhParams::signalOn }, { &outOn[1], PhParams::noiseOn }, { &outOn[2], PhParams::clockOn },
         { &sendAs, PhParams::sendAs },
+        { &randomOn, PhParams::randomOn }, { &randomClockOn, PhParams::randomClockOn }, { &algorithmList, PhParams::algorithm },
+        { &randomSlider, PhParams::randomSlider }, { &movesSwitch, PhParams::sliderMoves }, { &lockSwitch, PhParams::randomLock },
+        { &cvKnob, PhParams::randomCv }, { &cvFromBox, PhParams::randomCvFrom }, { &cvCcBox, PhParams::randomCvCc },
+        { &offsetKnob, PhParams::randomOffset }, { &randomLevelKnob, PhParams::randomLevel }, { &tempoSwitch, PhParams::randomTempoFrom },
+        { &beatBox, PhParams::randomBeat }, { &tempoKnob, PhParams::randomTempo },
     };
 }
 
@@ -421,7 +617,28 @@ juce::String ParticleholdPanel::labelFor (const char* id) const
     if (key == PhParams::level) return "level " + vts.getParameter (PhParams::level)->getCurrentValueAsText();
     if (key == PhParams::slew)  return "slew " + PhParams::timeText (param (proc, PhParams::slew));
     if (key == PhParams::rate)  return "rate " + PhParams::hzText (particlehold::rateHz (param (proc, PhParams::rate) / 100.0, choice (proc, PhParams::range) == 1));
+    if (key == PhParams::randomCv)     return "cv " + PhParams::voltText (param (proc, PhParams::randomCv));
+    if (key == PhParams::randomOffset) return "offset " + PhParams::voltText (param (proc, PhParams::randomOffset));
+    if (key == PhParams::randomLevel)  return "level " + vts.getParameter (PhParams::randomLevel)->getCurrentValueAsText();
+    if (key == PhParams::randomTempo)  return "tempo " + vts.getParameter (PhParams::randomTempo)->getCurrentValueAsText();
     return {};
+}
+
+// While the toggle is on Rhythm the algorithm keeps the setting it had, and the text shows it.
+juce::String ParticleholdPanel::sliderLine() const
+{
+    const int alg = choice (proc, PhParams::algorithm), moves = choice (proc, PhParams::sliderMoves);
+    const double slider = param (proc, PhParams::randomSlider) / 100.0;
+    const auto text = PhParams::sliderText (alg, moves == particlehold::movesRhythm ? (double) proc.getDisplay().randomHeld.load() : slider);
+    if (moves == particlehold::movesAlgorithm) return text;
+    const auto rhythm = "rhythm " + juce::String (juce::roundToInt (slider * 100.0)) + "%";
+    return moves == particlehold::movesRhythm ? rhythm + juce::String::fromUTF8 ("  \xc2\xb7  ") + text : text + juce::String::fromUTF8 ("  \xc2\xb7  ") + rhythm;
+}
+
+juce::String ParticleholdPanel::cvLine() const
+{
+    const double cv = choice (proc, PhParams::randomCvFrom) == particlehold::cvKnobOnly ? (double) param (proc, PhParams::randomCv) : (double) proc.getDisplay().randomCv.load();
+    return PhParams::cvText (choice (proc, PhParams::algorithm), cv, proc.getDisplay().randomLocked.load());
 }
 
 void ParticleholdPanel::timerCallback()
@@ -429,20 +646,32 @@ void ParticleholdPanel::timerCallback()
     // The values under the knobs, the lines beside the outputs and the Source CC menu follow the controls.
     const juce::String labels = labelFor (PhParams::level) + labelFor (PhParams::slew) + labelFor (PhParams::rate)
                               + juce::String (choice (proc, PhParams::sendAs)) + juce::String (choice (proc, PhParams::source))
-                              + juce::String (choice (proc, PhParams::sourceCc));
+                              + juce::String (choice (proc, PhParams::sourceCc))
+                              + labelFor (PhParams::randomCv) + labelFor (PhParams::randomOffset) + labelFor (PhParams::randomLevel) + labelFor (PhParams::randomTempo)
+                              + juce::String (choice (proc, PhParams::randomCvFrom)) + "," + juce::String (choice (proc, PhParams::randomCvCc)) + "," + juce::String (choice (proc, PhParams::randomTempoFrom));
     if (labels != shownLabels)
     {
         shownLabels = labels;
-        sourceCcBox.setAlpha (choice (proc, PhParams::source) == particlehold::sourceCc ? 1.0f : dimAlpha);
+        setDim (sourceCcBox, choice (proc, PhParams::source) != particlehold::sourceCc);
+        // Controls that do nothing at the moment are dim.
+        const int cvFrom = choice (proc, PhParams::randomCvFrom), tempoFrom = choice (proc, PhParams::randomTempoFrom);
+        setDim (cvCcBox, cvFrom != particlehold::cvCcPositive && cvFrom != particlehold::cvCcBipolar);
+        setDim (beatBox, tempoFrom != particlehold::tempoLogic);
+        setDim (tempoKnob, tempoFrom != particlehold::tempoTap);
+        setDim (tapButton, tempoFrom != particlehold::tempoTap);
         repaint();
     }
+    // These two can move by themselves (a CV source, the toggle): only their own lines are redrawn.
+    const auto s = sliderLine(), c = cvLine();
+    if (s != shownSliderLine) { shownSliderLine = s; repaint (984, 390, 158, 17); }
+    if (c != shownCvLine)     { shownCvLine = c;     repaint (1168, 348, 135, 16); }
 }
 
 void ParticleholdPanel::resized()
 {
     scope.setBounds (28, 68, ScopeView::kWidth, ScopeView::kHeight);
     now.setBounds (582, 68, 170, 162);
-    channelBox.setBounds (698, 13, 66, 24);
+    channelBox.setBounds (1238, 13, 66, 24);
     sourceBox.setBounds (28, 303, 128, 24);
     sourceCcBox.setBounds (28, 357, 128, 24);
     levelKnob.setBounds (180, 293, 62, 62);
@@ -458,6 +687,25 @@ void ParticleholdPanel::resized()
     noiseBar.setBounds (650, kRowY[1] + 11, 76, 13);
     outputLights.setBounds (OutputLights::kLeft, OutputLights::kTop, 28, 192);
     sendAs.setBounds (550, 553, 200, 22);
+
+    randomScope.setBounds (800, 68, RandomScopeView::kWidth, RandomScopeView::kHeight);
+    randomNow.setBounds (1166, 68, 126, 162);
+    algorithmList.setBounds (797, 282, 178, 138);
+    randomSlider.setBounds (990, 279, 40, 106);
+    movesSwitch.setBounds (1032, 298, 110, 78);
+    lockSwitch.setBounds (1034, 410, 98, 20);
+    cvKnob.setBounds (1171, 280, 62, 62);
+    cvFromBox.setBounds (1177, 370, 117, 24);
+    cvCcBox.setBounds (1177, 401, 117, 24);
+    tempoSwitch.setBounds (797, 476, 92, 66);
+    beatBox.setBounds (832, 553, 74, 24);
+    tempoKnob.setBounds (907, 478, 62, 62);
+    tapButton.setBounds (979, 483, 52, 52);
+    randomOn.setBounds (1069, 474, 100, 20);
+    randomClockOn.setBounds (1069, 530, 100, 20);
+    randomBar.setBounds (1089, 509, 68, 13);
+    offsetKnob.setBounds (1170, 478, 62, 62);
+    randomLevelKnob.setBounds (1235, 478, 62, 62);
 }
 
 juce::Array<juce::Rectangle<int>> ParticleholdPanel::liveAreas()
@@ -467,7 +715,9 @@ juce::Array<juce::Rectangle<int>> ParticleholdPanel::liveAreas()
              R { 582, 68, 170, 162 },                                       // the present value
              R { 402, 487, 52, 52 },                                      // the Trigger button
              R { 650, kRowY[0] + 11, 76, 13 }, R { 650, kRowY[1] + 11, 76, 13 },
-             R { OutputLights::kLeft, OutputLights::kTop, 28, 192 } };
+             R { OutputLights::kLeft, OutputLights::kTop, 28, 192 },
+             R { 800, 68, RandomScopeView::kWidth, RandomScopeView::kHeight }, R { 1166, 68, 126, 162 },   // the random section
+             R { 979, 483, 52, 52 }, R { 1089, 509, 68, 13 } };
 }
 
 void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
@@ -476,14 +726,14 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     g.fillAll (PhStyle::panel());
 
     // Header: the title between its two ornament lines.
-    textIn (g, titleString, titleFont(), 390.0f + 4.0f, titleBaseline, goldText(), juce::Justification::centred, titleRight - titleLeft);
+    textIn (g, titleString, titleFont(), 660.0f + 4.0f, titleBaseline, goldText(), juce::Justification::centred, titleRight - titleLeft);
     g.setColour (gold());
-    g.fillRect (166.0f, 24.6f, ornamentLeftEnd - 166.0f, 0.8f);
-    g.fillRect (ornamentRightStart, 24.6f, 590.0f - ornamentRightStart, 0.8f);
-    g.fillEllipse (164.2f, 23.2f, 3.6f, 3.6f);
-    g.fillEllipse (588.2f, 23.2f, 3.6f, 3.6f);
+    g.fillRect (276.0f, 24.6f, ornamentLeftEnd - 276.0f, 0.8f);
+    g.fillRect (ornamentRightStart, 24.6f, 1044.0f - ornamentRightStart, 0.8f);
+    g.fillEllipse (274.2f, 23.2f, 3.6f, 3.6f);
+    g.fillEllipse (1042.2f, 23.2f, 3.6f, 3.6f);
     textIn (g, "PARTICLEDOTS", font (11.0f, 2.5f), 22.0f, 29.0f, muted(), juce::Justification::centredLeft, 138.0f);
-    textIn (g, "MIDI OUT CH", font (11.0f, 1.2f), 690.0f, 29.0f, muted(), juce::Justification::centredRight, 94.0f);
+    textIn (g, "MIDI OUT CH", font (11.0f, 1.2f), 1230.0f, 29.0f, muted(), juce::Justification::centredRight, 94.0f);
 
     // Sections.
     frame (g, 14.5f, 52.5f, 751.0f, 192.0f, dots ("OUTPUT", "LAST 4 SECONDS"), true);
@@ -491,6 +741,11 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     frame (g, 284.5f, 264.5f, 222.0f, 170.0f, "HOLD", false);
     frame (g, 14.5f, 460.5f, 492.0f, 126.0f, "CLOCK", false);
     frame (g, 534.5f, 264.5f, 231.0f, 322.0f, "OUTPUTS", false);
+    frame (g, 785.5f, 52.5f, 520.0f, 192.0f, dots ("RANDOM", "LAST 4 SECONDS"), true);
+    frame (g, 785.5f, 264.5f, 360.0f, 170.0f, "ALGORITHM", false);
+    frame (g, 1165.5f, 264.5f, 140.0f, 170.0f, "CV", false);
+    frame (g, 785.5f, 460.5f, 256.0f, 126.0f, "TEMPO", false);
+    frame (g, 1061.5f, 460.5f, 244.0f, 126.0f, "RANDOM OUTPUTS", false, true);
 
     // The fixed parts of the scope and of the present value's box.
     g.setColour (gold().withAlpha (0.6f));
@@ -502,6 +757,28 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
             558.0f, 83.0f, muted(), juce::Justification::centredRight, 500.0f);
     textIn (g, "+", font (13.0f), 612.0f, 86.0f, cream, juce::Justification::centred, 20.0f);
     textIn (g, minusSign(), font (13.0f), 612.0f, 166.0f - 1.0f, cream, juce::Justification::centred, 20.0f);
+
+    // The random section's fixed parts.
+    g.setColour (gold().withAlpha (0.6f));
+    g.drawRoundedRectangle (800.5f, 68.5f, 351.0f, 161.0f, 5.0f, 0.6f);
+    g.drawRoundedRectangle (1166.5f, 68.5f, 125.0f, 161.0f, 6.0f, 0.6f);
+    g.fillRect (801.5f, 196.0f, 349.0f, 0.6f);
+    g.fillRect (1178.0f, 165.7f, 102.0f, 0.6f);
+    textIn (g, "+", font (12.0f), 809.0f, 85.0f, muted(), juce::Justification::centredLeft, 12.0f);
+    textIn (g, minusSign(), font (12.0f), 809.0f, 192.0f, muted(), juce::Justification::centredLeft, 12.0f);
+    textIn (g, "0 V", font (10.0f), 805.0f, 144.5f, muted(), juce::Justification::centredLeft, 22.0f);
+    textIn (g, dots ("CREAM: RANDOM", "TICKS: RANDOM CLOCK"), font (10.0f, 1.0f), 1142.0f, 83.0f, muted(), juce::Justification::centredRight, 310.0f);
+    textIn (g, "+", font (13.0f), 1188.0f, 86.0f, cream, juce::Justification::centred, 20.0f);
+    textIn (g, minusSign(), font (13.0f), 1188.0f, 165.0f, cream, juce::Justification::centred, 20.0f);
+    textIn (g, "SLIDER MOVES", font (11.0f, 1.2f), 1035.0f, 291.0f, goldText(), juce::Justification::centredLeft, 106.0f);
+    textIn (g, "LOCK", font (11.0f, 1.5f), 988.0f, 424.0f, goldText(), juce::Justification::centredLeft, 44.0f);
+    textIn (g, "CC 94 + 95", font (11.0f), 1089.0f, 502.0f, muted(), juce::Justification::centredLeft, 78.0f);
+    g.setColour (gold());
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float len = i % 5 == 0 ? 6.0f : 3.0f;
+        g.fillRect (998.0f - len, 286.0f + 9.2f * (float) i - 0.35f, len, 0.7f);
+    }
 
     // Row titles.
     textIn (g, "SOURCE", font (11.0f, 1.5f), 30.0f, 296.0f, goldText(), juce::Justification::centredLeft, 120.0f);
@@ -516,7 +793,8 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     // The knobs' range arcs (7:30 round to 4:30) with a dot at each end, and their names.
     struct K { float x, y; const char* name; float nameX, nameY; };
     const K ks[] = { { 211.0f, 324.0f, "LEVEL", 211.0f, 374.0f }, { 395.0f, 376.0f, "SLEW", 462.0f, 374.0f },
-                     { 188.0f, 509.0f, "RATE", 188.0f, 559.0f } };
+                     { 188.0f, 509.0f, "RATE", 188.0f, 559.0f }, { 1202.0f, 311.0f, "CV", 1268.0f, 309.0f },
+                     { 1201.0f, 509.0f, "OFFSET", 1201.0f, 559.0f }, { 1266.0f, 509.0f, "LEVEL", 1266.0f, 559.0f } };
     for (const auto& k : ks)
     {
         const float ring = 31.0f, d = ring * 0.70710678f;
@@ -532,7 +810,10 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     // Flow lines: Input into Hold, Clock into Hold, Hold to the scope and to the Signal output, Clock to its output.
     struct L { float x0, y0, x1, y1; };
     const L lines[] = { { 260.5f, 349.0f, 284.5f, 349.0f }, { 395.0f, 460.5f, 395.0f, 434.5f }, { 395.0f, 264.5f, 395.0f, 244.5f },
-                        { 506.5f, 320.0f, 534.5f, 320.0f }, { 506.5f, 480.0f, 534.5f, 480.0f } };
+                        { 506.5f, 320.0f, 534.5f, 320.0f }, { 506.5f, 480.0f, 534.5f, 480.0f },
+                        // Algorithm to its scope, CV and Tempo into Algorithm, Algorithm to its outputs, Tempo to the Random clock
+                        { 965.0f, 264.5f, 965.0f, 244.5f }, { 1165.5f, 349.0f, 1145.5f, 349.0f }, { 930.0f, 460.5f, 930.0f, 434.5f },
+                        { 1112.0f, 434.5f, 1112.0f, 460.5f }, { 1041.5f, 540.0f, 1061.5f, 540.0f } };
     for (const auto& l : lines)
     {
         strokeGold (g, l.x0, l.y0, l.x1, l.y1);
@@ -540,7 +821,7 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
         node (g, l.x1, l.y1);
     }
 
-    textIn (g, JucePlugin_VersionString, font (10.0f, 0.5f), 736.0f, 598.0f, faint(), juce::Justification::centredRight, 60.0f);
+    textIn (g, JucePlugin_VersionString, font (10.0f, 0.5f), 1306.0f, 598.0f, faint(), juce::Justification::centredRight, 60.0f);
 }
 
 // The texts that follow the controls (above the stored picture; redrawn only when a control changes or something near
@@ -570,6 +851,30 @@ void ParticleholdPanel::paintOverChildren (juce::Graphics& g)
         else                                       number = "CC 79";
         textIn (g, number, font (11.0f), 567.0f, (float) kRowY[r] + 22.0f, muted(), juce::Justification::centredLeft, 80.0f);
     }
+
+    // The random section.
+    textIn (g, mode == particlehold::sendAsNote ? "note C#2" : (mode == particlehold::sendAsBoth ? "CC 92 + C#2" : "CC 92"), font (11.0f), 1089.0f, 558.0f,
+            muted(), juce::Justification::centredLeft, 78.0f);
+    textIn (g, sliderLine(), font (11.0f), 1063.0f, 403.0f, muted(), juce::Justification::centred, 154.0f);
+    textIn (g, cvLine(), font (11.0f), 1235.5f, 360.0f, muted(), juce::Justification::centred, 130.0f);
+    textIn (g, value (PhParams::randomCv), font (11.0f), 1268.0f, 325.0f, muted(), juce::Justification::centred, 62.0f);
+    textIn (g, value (PhParams::randomOffset), font (11.0f), 1201.0f, 575.0f, muted(), juce::Justification::centred, 62.0f);
+    textIn (g, value (PhParams::randomLevel), font (11.0f), 1266.0f, 575.0f, muted(), juce::Justification::centred, 62.0f);
+    const int tempoFrom = choice (proc, PhParams::randomTempoFrom);
+    const float logicOn = tempoFrom == particlehold::tempoLogic ? 1.0f : dimAlpha, tapOn = tempoFrom == particlehold::tempoTap ? 1.0f : dimAlpha;
+    textIn (g, "BEAT", font (11.0f, 1.0f), 796.0f, 569.0f, goldText().withAlpha (logicOn), juce::Justification::centredLeft, 36.0f);
+    textIn (g, "TEMPO", font (11.0f, 1.5f), 938.0f, 559.0f, PhStyle::text().withAlpha (tapOn), juce::Justification::centred, 60.0f);
+    textIn (g, value (PhParams::randomTempo), font (11.0f), 938.0f, 575.0f, muted().withAlpha (tapOn), juce::Justification::centred, 62.0f);
+    textIn (g, "TAP", font (11.0f, 2.0f), 1005.0f, 559.0f, PhStyle::text().withAlpha (tapOn), juce::Justification::centred, 50.0f);
+    {   // the Tempo knob's range arc (dim with its knob, so not part of the fixed artwork)
+        const float ring = 31.0f, dd = ring * 0.70710678f, x = 938.0f, y = 509.0f;
+        juce::Path arc;
+        arc.addCentredArc (x, y, ring, ring, 0.0f, juce::degreesToRadians (-135.0f), juce::degreesToRadians (135.0f), true);
+        g.setColour (gold().withAlpha (tapOn));
+        g.strokePath (arc, juce::PathStrokeType (0.9f));
+        g.fillEllipse (x - dd - 1.8f, y + dd - 1.8f, 3.6f, 3.6f);
+        g.fillEllipse (x + dd - 1.8f, y + dd - 1.8f, 3.6f, 3.6f);
+    }
 }
 
 // ================================================================================================ editor
@@ -582,8 +887,11 @@ ParticleholdEditor::ParticleholdEditor (ParticleholdProcessor& p)
     setConstrainer (&constrainer);
     setResizable (true, true);                       // with the drag corner
 
-    const int saved = (int) proc.getValueTreeState().state.getProperty (widthProperty, kWidth);
-    const int width = juce::jlimit (kMinWidth, kMaxWidth, saved);
+    const int saved = (int) proc.getValueTreeState().state.getProperty (widthProperty, kSavedDesignWidth);
+    int width = juce::jlimit (kMinWidth, kMaxWidth, widthFromSaved (saved));
+    // The window is wider than it was: one saved large by an older version must still fit the screen.
+    if (auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        width = juce::jlimit (kMinWidth, kMaxWidth, juce::jmin (width, juce::roundToInt (screen->userBounds.getWidth()) - 20));
     setSize (width, heightForWidth (width));
 }
 
@@ -598,6 +906,6 @@ void ParticleholdEditor::resized()
     panel.setBounds (0, 0, kWidth, kHeight);
 
     auto& state = proc.getValueTreeState().state;
-    if ((int) state.getProperty (widthProperty, -1) != getWidth())
-        state.setProperty (widthProperty, getWidth(), nullptr);
+    if ((int) state.getProperty (widthProperty, -1) != savedFromWidth (getWidth()))
+        state.setProperty (widthProperty, savedFromWidth (getWidth()), nullptr);
 }

@@ -11,6 +11,8 @@
 //   4. Sample and hold: a new value at every rising edge of the clock gate. Hold and track: follows the input while
 //      the gate is high, holds the value it had when the gate fell.
 //   5. The slew, then the outputs: Signal and Noise as 14-bit CC (CcStream), the Clock gate as CC and/or a note.
+//   6. The random section (0.3.0, RandomEngine) runs beside all this: it only reads the clock's edges and the source
+//      values, and never changes 1 to 5.
 // It never touches the incoming MIDI: passing everything through is the plugin's job.
 
 #pragma once
@@ -22,6 +24,7 @@
 #include "particlehold/Noise.h"
 #include "particlehold/Outputs.h"
 #include "particlehold/Pulses.h"
+#include "particlehold/RandomEngine.h"
 
 #include <cstdint>
 #include <vector>
@@ -56,6 +59,7 @@ namespace particlehold
         bool   outOn[kNumSmoothOutputs] = { true, false };         // Signal, Noise
         bool   pulseOn[kNumPulseOutputs] = { true };               // Clock
         int    sendAs = sendAsCc;
+        RandomSettings random;        // the random section (0.3.0)
     };
 
     // One sample, for the tests.
@@ -72,7 +76,10 @@ namespace particlehold
         void prepare (double sampleRate);         // also goes to rest and sends everything afresh
         void setSettings (const Settings& s);     // applied at the start of the next block
         const Settings& settings() const { return pending; }
-        void setSeed (std::uint64_t seed) { noise.setSeed (seed); }
+        void setSeed (std::uint64_t seed) { noise.setSeed (seed); random.setSeed (seed ^ 0x5851f42d4c957f2dULL); }
+        void setTransport (const Transport& t) { transport = t; }   // before each block (the random section only)
+        RandomEngine& randomSection()             { return random; }
+        const RandomEngine& randomSection() const { return random; }
 
         // Events must be in sample order. manualGate = the panel's Trigger button (applied at the block's first sample).
         void render (int numSamples, const InputEvent* events, int numEvents, bool manualGate, MidiSink& sink);
@@ -105,6 +112,7 @@ namespace particlehold
 
         // Tests only: when set, every sample is appended here.
         std::vector<TracePoint>* trace = nullptr;
+        std::vector<RandomTrace>* randomTrace = nullptr;
 
     private:
         // Everything the engine sends in a block is collected here first, then handed on in sample order. Never
@@ -122,6 +130,7 @@ namespace particlehold
         void restNow (bool manualGate, MidiSink& sink);
         void apply (const InputEvent& ev);
         double sourceValue (double noiseNow) const;   // -1 .. +1
+        double randomCv() const;                      // the random section's CV: its knob plus its source, volts
         double restLevel() const { return active.rectify ? 0.0 : (double) kMiddle14 / 16383.0; }
         int restSignal14() const { return active.rectify ? 0 : kMiddle14; }
 
@@ -134,6 +143,8 @@ namespace particlehold
         CcStream cc;
         Pulses pulse;
         Queue queue;
+        RandomEngine random;
+        Transport transport;
 
         // The source values, as 14-bit (0..16383).
         int ccValue[128] {};          // the latest value of every controller, any channel (14-bit where a pair)

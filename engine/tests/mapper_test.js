@@ -19,8 +19,8 @@ const ogdoadText = fs.readFileSync(process.argv[5], "utf8");
 const driftText = fs.readFileSync(process.argv[6], "utf8");
 const dumpExe = process.env.PARTICLEHOLD_CCDUMP;
 
-function readDump(seconds, channel, sendAs) {
-    const lines = execFileSync(dumpExe, [String(seconds), String(channel), String(sendAs || 0)], { maxBuffer: 1 << 28 }).toString().trim().split("\n");
+function readDump(seconds, channel, sendAs, random) {
+    const lines = execFileSync(dumpExe, [String(seconds), String(channel), String(sendAs || 0), String(random === undefined ? 1 : random)], { maxBuffer: 1 << 28 }).toString().trim().split("\n");
     const d = { events: [], notes: [], finals: [], pulsesOn: -1 };
     for (const line of lines) {
         const p = line.split(" ");
@@ -35,17 +35,23 @@ const CH = 13, MIDDLE = 8192 / 16383;
 const dump = readDump(60, CH);
 const events = dump.events, finals = dump.finals;
 expect(events.length > 2000, "the engine produced a CC stream (" + events.length + " messages)");
-const OUR_CC = [75, 76, 77, 78, 79];
-expect(events.every(e => e.channel === CH && OUR_CC.includes(e.cc)), "the stream uses only CC 75-79 on channel 13");
+const OUR_CC = [75, 76, 77, 78, 79, 92, 94, 95];
+{   // the random section off: nothing of it in the stream, and the rest of the stream is the same with it on
+    const off = readDump(60, CH, 0, 0), old = events.filter(e => e.cc < 90);
+    expect(off.events.every(e => e.cc >= 75 && e.cc <= 79), "random section off: only CC 75-79");
+    expect(off.events.length === old.length && off.events.every((e, i) => e.sample === old[i].sample && e.cc === old[i].cc && e.value === old[i].value),
+           "random section on: Signal, Noise and Clock are the same as with it off");
+}
+expect(events.every(e => e.channel === CH && OUR_CC.includes(e.cc)), "the stream uses only CC 75-79, 92, 94 and 95 on channel 13");
 expect(dump.notes.length === 0, "Send as CC (the default): no notes are sent");
-expect(finals[0] === 8192 && finals[1] === 8192, "Signal and Noise end at 0 V (the middle, 8192) after the rest");
+expect(finals[0] === 8192 && finals[1] === 8192 && finals[2] === 8192, "Signal, Noise and Random end at 0 V (the middle, 8192) after the rest");
 expect(dump.pulsesOn === 0, "the Clock is not left on at the end");
 
-// The Clock in the real stream: 127 / 0 only, strictly alternating, ending at 0; every pulse at least 20 ms (960 samples).
+// The two clocks in the real stream: 127 / 0 only, strictly alternating, ending at 0; every pulse at least 20 ms (960 samples).
 const pulsesOf = n => events.filter(e => e.cc === n);
-{
-    const p = pulsesOf(79);
-    expect(p.length >= 40 && p.every((e, i) => e.value === (i % 2 === 0 ? 127 : 0)), "Clock: CC 79 alternates 127 / 0 (" + p.length + " messages)");
+for (const n of [79, 92]) {
+    const p = pulsesOf(n);
+    expect(p.length >= 40 && p.every((e, i) => e.value === (i % 2 === 0 ? 127 : 0)), "Clock " + n + " alternates 127 / 0 (" + p.length + " messages)");
     expect(p.length % 2 === 0, "Clock: ends at 0");
     let shortest = Infinity;
     for (let i = 1; i < p.length; i += 2) shortest = Math.min(shortest, p[i].sample - p[i - 1].sample);
@@ -62,7 +68,8 @@ function decode(evs, coarseCc, fineCc) {
     }
     return values;
 }
-const truth = decode(events, 75, 76), noiseTruth = decode(events, 77, 78);
+const truth = decode(events, 75, 76), noiseTruth = decode(events, 77, 78), randomTruth = decode(events, 94, 95);
+expect(randomTruth.length > 1000 && Math.max(...randomTruth) > 0.9 && Math.min(...randomTruth) < 0.1, "Random moves over its range (" + randomTruth.length + " values)");
 expect(truth.length > 200, "Signal moves (" + truth.length + " values)");
 expect(noiseTruth.length > 3000, "Noise moves (" + noiseTruth.length + " values)");
 expect(Math.max(...truth) > 0.9 && Math.min(...truth) < 0.1, "Signal covers the range");
@@ -109,7 +116,7 @@ const gateWant = (p, min, max) => dedupe(p.map(e => e.value === 127 ? max : min)
     expect(params.every(p => ["lin", "menu", "target"].includes(p.type)), "only setting types Scripter knows");
     expect(params[0].name === "Tyche RVG MIDI channel" && params[0].defaultValue === 13, "channel setting, 13 by default");
     const src = params.find(p => p.name === "Lane 1 source").valueStrings;
-    expect(src.join() === "Off,Signal,Noise,Clock", "Source menu in its fixed order");
+    expect(src.join() === "Off,Signal,Noise,Clock,Random,Random clock", "Source menu in its fixed order, the new ones at the end");
     expect(src.every(x => /^[ -~]+$/.test(x)) && /^[\x09\x0a\x0d -~]*$/.test(scriptText), "plain characters only (safe to paste)");
     expect(!/\.trace\(\)/.test(scriptText), "no trace printing in the mapper");
     for (const other of [brynText, hillsideText, ogdoadText, driftText])
@@ -147,6 +154,8 @@ for (const viaParameterChanged of [true, false]) {
         "Lane 4 source": 0,
         "Lane 5 source": 2,
         "Lane 6 source": 3, "Lane 6 min %": 10, "Lane 6 max %": 90,
+        "Lane 7 source": 4, "Lane 7 min %": 20, "Lane 7 max %": 80,
+        "Lane 8 source": 5,
     };
     const s = makeScripter(scriptText, settings, viaParameterChanged);
     const { ControlChange, NoteOn } = s.sandbox;
@@ -164,6 +173,9 @@ for (const viaParameterChanged of [true, false]) {
     expect(l4.length === 0, "a lane set to Off never moves" + how);
     expect(eq(l5, dedupe(noiseTruth)), "lane 5 follows Noise value for value" + how);
     expect(eq(l6, gateWant(pulsesOf(79), 0.1, 0.9)) && l6.length >= 40, "lane 6 follows the Clock (10..90%)" + how);
+    const l7 = lane(s, 7), l8 = lane(s, 8);
+    expect(l7.length > 1000 && eq(l7, dedupe(randomTruth.map(v => 0.2 + (0.8 - 0.2) * v))) && near(l7[l7.length - 1], 0.2 + 0.6 * MIDDLE), "lane 7 follows Random at 20..80%, ending at 0 V" + how);
+    expect(eq(l8, gateWant(pulsesOf(92), 0, 1)) && l8.length >= 100 && near(l8[l8.length - 1], 0), "lane 8 follows the Random clock" + how);
     expect(near(l1[l1.length - 1], MIDDLE) && near(l2[l2.length - 1], 0.3 + 0.4 * MIDDLE) && near(l5[l5.length - 1], MIDDLE) && near(l6[l6.length - 1], 0.1),
            "lanes end at 0 V (the middle of Min..Max) and the Clock lane at Min" + how);
     const distinct = new Set(l1.map(v => Math.round(v * 16383))).size;
@@ -177,14 +189,17 @@ for (const viaParameterChanged of [true, false]) {
 // ---- 4. Send as Note and Both: the Clock note reaches the instrument; the CC (Both) still moves the lanes ------------
 {
     const nd = readDump(20, CH, 1);
-    expect(nd.events.every(e => [75, 76, 77, 78].includes(e.cc)), "Note: no Clock CC is sent");
-    expect(nd.notes.length > 30 && nd.notes.every(n => n.channel === CH && n.pitch === 48), "Note: Clock note 48 (C2) on channel 13 (" + nd.notes.length + ")");
-    let open = false, balanced = true;
-    for (const n of nd.notes) {
-        if (n.velocity > 0) { balanced = balanced && !open && n.velocity === 100; open = true; }
-        else { balanced = balanced && open; open = false; }
+    expect(nd.events.every(e => [75, 76, 77, 78, 94, 95].includes(e.cc)), "Note: no Clock or Random clock CC is sent");
+    expect(nd.notes.every(n => n.channel === CH && (n.pitch === 48 || n.pitch === 49)), "Note: only notes 48 and 49 on channel 13");
+    for (const pitch of [48, 49]) {
+        const ns = nd.notes.filter(n => n.pitch === pitch);
+        let open = false, balanced = true;
+        for (const n of ns) {
+            if (n.velocity > 0) { balanced = balanced && !open && n.velocity === 100; open = true; }
+            else { balanced = balanced && open; open = false; }
+        }
+        expect(ns.length > 30 && balanced && !open && nd.pulsesOn === 0, "Note " + pitch + ": every note is released once, nothing left on (" + ns.length + ")");
     }
-    expect(balanced && !open && nd.pulsesOn === 0, "Note: every Clock note is released once, nothing left on");
     const s = makeScripter(scriptText, { "Lane 1 source": 3 }, true);
     const { NoteOn, NoteOff } = s.sandbox;
     for (const n of nd.notes) s.sandbox.HandleMIDI(n.velocity > 0 ? new NoteOn({ channel: CH, pitch: n.pitch, velocity: n.velocity }) : new NoteOff({ channel: CH, pitch: n.pitch }));
@@ -238,7 +253,7 @@ for (const phChannel of [CH, 16]) {
     const lastBr = lastOf(14, 81), lastOg = lastOf(16, 52), lastSd = lastOf(15, 113), lastHs = lastOf(16, 35);
     const carry = (to, ev) => new to.sandbox[ev.constructor.name](Object.assign({}, ev));
     const kinds = {
-        P: { text: scriptText,   settings: { "Tyche RVG MIDI channel": phChannel, "Lane 1 source": 1, "Lane 2 source": 3, "Lane 3 source": 2 } },
+        P: { text: scriptText,   settings: { "Tyche RVG MIDI channel": phChannel, "Lane 1 source": 1, "Lane 2 source": 3, "Lane 3 source": 2, "Lane 4 source": 4, "Lane 5 source": 5 } },
         B: { text: brynText,     settings: { "Lane 1 source": 1, "Lane 2 source": 4 } },
         H: { text: hillsideText, settings: { "Lane 1 source": 1, "Lane 2 source": 3 } },
         O: { text: ogdoadText,   settings: { "Lane 1 source": 1, "Lane 2 source": 17 } },
@@ -267,6 +282,8 @@ for (const phChannel of [CH, 16]) {
             [eq(p1, dedupe(truth)), "Tyche RVG Signal lane follows Signal exactly"],
             [eq(p2, gateWant(pulsesOf(79), 0, 1)), "Tyche RVG Clock lane follows the Clock"],
             [eq(p3, dedupe(noiseTruth)), "Tyche RVG Noise lane follows Noise exactly"],
+            [eq(lane(made.P, 4), dedupe(randomTruth)), "Tyche RVG Random lane follows Random exactly"],
+            [eq(lane(made.P, 5), gateWant(pulsesOf(92), 0, 1)), "Tyche RVG Random clock lane follows the Random clock"],
             [near(b1[b1.length - 1], lastBr) && b1.length > 100 && b2.length > 4, "Bryn lanes follow Bryn's stream"],
             [near(h1[h1.length - 1], lastHs) && h1.length > 100 && h2.length > 4, "Hillside lanes follow Hillside's stream"],
             [near(o1[o1.length - 1], lastOg) && o1.length > 100 && o2.length > 4, "Ogdoad lanes follow Ogdoad's stream"],

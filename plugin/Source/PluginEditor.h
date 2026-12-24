@@ -1,11 +1,13 @@
-// The Tyche RVG panel, laid out at 780 x 600 units as in the approved draft (2026-12-03, the gold "sections" look) and
-// scaled to the window (80% to 200%, proportions locked).
+// The Tyche RVG panel, laid out at 1320 x 600 units: the left 780 as in 0.2.0 (approved 2026-12-03, the gold "sections"
+// look), the random section to its right (0.3.0, approved 2026-12-24), scaled to the window (80% to 200%, proportions locked).
 //   top:     PARTICLEDOTS, the title, the MIDI out channel;
 //   OUTPUT:  the scope (the last 4 s: the input faint, the output cream, a gold ring at each sample moment); the
 //            present value with its + and - lamps (brighter further from 0 V), "holding / tracking / gliding" and the
 //            clock and track lamps;
 //   INPUT:   Source, Source CC, Level, Rectifier;     HOLD: Mode, Slew;
 //   CLOCK:   Clock, Rate, Range, Trigger;             OUTPUTS: the three switches, numbers, bars, lamps, Send as.
+//   right:   RANDOM (its last 4 s, the Random clock's pulses as ticks, the present value), ALGORITHM (the six, the
+//            slider, the three-way toggle, Lock), CV, TEMPO (Logic, Tap, S&H clock, the beat), RANDOM OUTPUTS.
 // Gold flow lines: Input and Clock into Hold, Hold to the scope and to the Signal output, Clock to the Clock output.
 //
 // Drawing is split in two (as Anamnesis): the fixed artwork is a child component drawn once into a stored picture;
@@ -16,6 +18,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "Controls.h"
+#include "TapTempo.h"
+
 // The scope: the last 4 seconds of the input and the output.
 class ScopeView : public juce::Component, private juce::Timer
 {
@@ -102,12 +106,14 @@ private:
 class LevelBar : public juce::Component, private juce::Timer
 {
 public:
+    static constexpr int kRandom = 2;               // the Random output (0 Signal, 1 Noise)
     LevelBar (ParticleholdProcessor& p, int output);
     ~LevelBar() override { stopTimer(); }
     void paint (juce::Graphics&) override;
 
 private:
     void timerCallback() override;
+    int sent() const;
     ParticleholdProcessor& proc;
     int output;
     int shownValue = -2;
@@ -134,7 +140,66 @@ private:
     int hold = 0;
 };
 
-// The whole panel at its design size (780 x 600). The editor below scales it to the window.
+// The random section's scope: its last 4 seconds, and under it a tick at each Random clock pulse (tall at each beat).
+class RandomScopeView : public juce::Component, private juce::Timer
+{
+public:
+    explicit RandomScopeView (ParticleholdProcessor& p);
+    ~RandomScopeView() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    static constexpr int kWidth = 352, kHeight = 162, kPoints = 400;
+    float yOf (float value) const { return 120.0f - value * 94.0f; }
+    juce::Point<float> newest() const;
+    void refresh() { timerCallback(); }
+
+private:
+    void timerCallback() override;
+    ParticleholdProcessor& proc;
+    unsigned long long shownCount = ~0ull;
+};
+
+// The random section's present value, what it is doing, and its beat and lock lights.
+class RandomNowView : public juce::Component, private juce::Timer
+{
+public:
+    explicit RandomNowView (ParticleholdProcessor& p);
+    ~RandomNowView() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    bool beatLit() const { return beatShown; }
+    juce::String status() const;
+    void refresh() { timerCallback(); }
+
+private:
+    void timerCallback() override;
+    ParticleholdProcessor& proc;
+    float shownOut = -1.0f;
+    bool beatShown = false, lockShown = false;
+    unsigned seenBeats = 0;
+    int beatHold = 0;
+    juce::String shownStatus;
+};
+
+// The Tap button: two presses set the Tempo control and start the beat. Only while the tempo comes from Tap.
+class TapButton : public juce::Component, private juce::Timer
+{
+public:
+    explicit TapButton (ParticleholdProcessor& p);
+    ~TapButton() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { press ((double) e.eventTime.toMilliseconds()); pressed = true; repaint(); }
+    void mouseUp (const juce::MouseEvent&) override     { pressed = false; repaint(); }
+    void press (double ms);                         // also used by the checks
+
+private:
+    void timerCallback() override;
+    ParticleholdProcessor& proc;
+    TapTempo tapTempo;
+    bool pressed = false, lit = false;
+    unsigned seenBeats = 0;
+    int hold = 0;
+};
+
+// The whole panel at its design size (1320 x 600). The editor below scales it to the window.
 class ParticleholdPanel : public juce::Component, private juce::Timer
 {
 public:
@@ -157,9 +222,14 @@ public:
     ScopeView& getScope() { return scope; }
     NowView& getNow() { return now; }
     Segmented& getModeSwitch() { return modeSwitch; }
+    RandomScopeView& getRandomScope() { return randomScope; }
+    RandomNowView& getRandomNow() { return randomNow; }
+    TapButton& getTapButton() { return tapButton; }
+    juce::String sliderLine() const;                // the text under the random slider ("slew 45% . rhythm 45%")
+    juce::String cvLine() const;                    // the text under the CV knob ("new steps 100%")
     juce::String labelFor (const char* id) const;   // the text under a knob or switch ("level 100%", "rate 0.45 Hz")
 
-    static constexpr int kWidth = 780, kHeight = 600;
+    static constexpr int kWidth = 1320, kHeight = 600;
     static constexpr int kRowY[3] = { 320, 392, 480 };   // Signal, Noise, Clock
 
 private:
@@ -190,16 +260,26 @@ private:
     LevelBar signalBar, noiseBar;
     OutputLights outputLights;
 
-    std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt;
-    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt;
-    std::unique_ptr<ButtonAttachment> outOnAtt[3];
-    juce::String shownLabels;
+    // The random section.
+    RandomScopeView randomScope;
+    RandomNowView randomNow;
+    Segmented algorithmList, movesSwitch, lockSwitch, tempoSwitch;
+    juce::Slider randomSlider, cvKnob, tempoKnob, offsetKnob, randomLevelKnob;
+    juce::ComboBox cvFromBox, cvCcBox, beatBox;
+    TapButton tapButton;
+    juce::ToggleButton randomOn, randomClockOn;
+    LevelBar randomBar;
+
+    std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt, randomSliderAtt, cvAtt, tempoAtt, offsetAtt, randomLevelAtt;
+    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt, cvFromAtt, cvCcAtt, beatAtt;
+    std::unique_ptr<ButtonAttachment> outOnAtt[3], randomOnAtt, randomClockOnAtt;
+    juce::String shownLabels, shownSliderLine, shownCvLine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParticleholdPanel)
 };
 
-// The plugin window: resizable between 80% and 200% of the design size, proportions locked. The width is saved with
-// the project.
+// The plugin window: resizable between 80% and 200% of the design size, proportions locked. Its size is saved with the
+// project as the width of the left 780 units, which is what 0.1.0 and 0.2.0 saved, so older projects open at their scale.
 class ParticleholdEditor : public juce::AudioProcessorEditor
 {
 public:
@@ -210,8 +290,11 @@ public:
     void resized() override;
 
     static constexpr int kWidth = ParticleholdPanel::kWidth, kHeight = ParticleholdPanel::kHeight;
-    static constexpr int kMinWidth = 624, kMaxWidth = 1560;     // 80% and 200%
+    static constexpr int kMinWidth = 1056, kMaxWidth = 2640;    // 80% and 200%
+    static constexpr int kSavedDesignWidth = 780;
     static inline const juce::Identifier widthProperty { "editorWidth" };
+    static int savedFromWidth (int width) { return juce::roundToInt ((double) width * kSavedDesignWidth / kWidth); }
+    static int widthFromSaved (int saved) { return juce::roundToInt ((double) saved * kWidth / kSavedDesignWidth); }
     static int heightForWidth (int width) { return juce::roundToInt ((double) width * kHeight / kWidth); }
 
     ParticleholdPanel panel;

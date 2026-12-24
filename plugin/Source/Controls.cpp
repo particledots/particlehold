@@ -42,16 +42,16 @@ PhLookAndFeel::PhLookAndFeel()
 
 // A black skirt with a cream cap and a dark pointer line. The gold range arc is part of the panel's fixed artwork. The
 // slider's bounds are the arc's square (62 x 62 units).
-void PhLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&)
+void PhLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& slider)
 {
     const auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
     const float u = juce::jmin (r.getWidth(), r.getHeight()) / 62.0f;
     const auto c = r.getCentre();
     auto disc = [&] (float radius, juce::Colour fill, juce::Colour line, float lw)
     {
-        g.setColour (fill);
+        g.setColour (shade (slider, fill));
         g.fillEllipse (c.x - radius, c.y - radius, radius * 2.0f, radius * 2.0f);
-        g.setColour (line);
+        g.setColour (shade (slider, line));
         g.drawEllipse (c.x - radius, c.y - radius, radius * 2.0f, radius * 2.0f, lw);
     };
     disc (22.0f * u, skirt(), skirtLine(), 1.2f * u);
@@ -62,8 +62,24 @@ void PhLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, in
     juce::Path p;
     p.startNewSubPath (c.x + 5.0f * u * sx, c.y + 5.0f * u * sy);
     p.lineTo (c.x + 15.0f * u * sx, c.y + 15.0f * u * sy);
-    g.setColour (pointer());
+    g.setColour (shade (slider, pointer()));
     g.strokePath (p, juce::PathStrokeType (2.0f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+// The random slider: a gold slot with a cream cap (the tick marks are part of the panel's fixed artwork).
+void PhLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&)
+{
+    const float cx = (float) x + (float) w * 0.5f, top = (float) y, bottom = (float) (y + h);
+    g.setColour (gold());
+    g.drawRoundedRectangle (cx - 9.0f, top - 6.0f, 18.0f, bottom - top + 12.0f, 4.0f, 0.9f);
+    g.setColour (skirtLine());
+    g.fillRect (cx - 1.0f, top, 2.0f, bottom - top);
+    g.setColour (cap());
+    g.fillRoundedRectangle (cx - 13.0f, pos - 6.0f, 26.0f, 12.0f, 3.0f);
+    g.setColour (capLine());
+    g.drawRoundedRectangle (cx - 13.0f, pos - 6.0f, 26.0f, 12.0f, 3.0f, 0.8f);
+    g.setColour (pointer());
+    g.fillRect (cx - 10.0f, pos - 0.8f, 20.0f, 1.6f);
 }
 
 // An output's switch: a lamp (lit = on) with its name.
@@ -86,7 +102,7 @@ juce::String PhLookAndFeel::closedText (const juce::String& choice, int boxWidth
 void PhLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
     const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-    g.setColour (gold());
+    g.setColour (shade (box, gold()));
     g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 0.8f);
     juce::Path chevron;
     const float cx = (float) w - 13.0f, cy = (float) h * 0.5f;
@@ -94,7 +110,7 @@ void PhLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, in
     chevron.lineTo (cx, cy + 2.5f);
     chevron.lineTo (cx + 4.0f, cy - 2.5f);
     g.strokePath (chevron, juce::PathStrokeType (0.9f));
-    textIn (g, closedText (box.getText(), w), comboFont(), ((float) w - 14.0f) * 0.5f, cy + 4.0f, text(),
+    textIn (g, closedText (box.getText(), w), comboFont(), ((float) w - 14.0f) * 0.5f, cy + 4.0f, shade (box, text()),
             juce::Justification::centred, comboTextRoom (w));
 }
 
