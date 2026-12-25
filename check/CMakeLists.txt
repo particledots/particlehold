@@ -20,6 +20,7 @@ target_compile_definitions(particleholdCheck PRIVATE
     JUCE_ALSA=0
     JUCE_JACK=0
     JUCE_MODAL_LOOPS_PERMITTED=0
+    PARTICLEHOLD_FIXED_SEED=0x7061727469636c65ULL
     PARTICLEHOLD_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     JucePlugin_Name="Tyche RVG"
     JucePlugin_VersionString="${PROJECT_VERSION}"

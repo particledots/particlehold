@@ -7,6 +7,8 @@
   the two CC number menus, the Tempo knob and the Trigger button.
 - One new control at the end of the list (33rd, `preset`). The first 32 controls, their MIDI numbers and what they do
   are unchanged; the engine and the mapper are not touched.
+- The plugin-layer check now uses fixed random numbers: a few checks, older ones included, could fail by chance. The
+  plugin itself still gives every copy its own noise.
 
 ## 0.4.0 (finished, 2026-12-24)
 

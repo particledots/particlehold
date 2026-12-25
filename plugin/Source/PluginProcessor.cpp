@@ -9,8 +9,13 @@ ParticleholdProcessor::ParticleholdProcessor()
     manualParam = apvts.getRawParameterValue (PhParams::trigger);
     events.reserve (4096);
     out.ensureSize (65536);
-    // Each copy of the plugin gets its own noise.
+    // Each copy of the plugin gets its own noise. (The check program alone uses fixed dice, so that its answers are the
+    // same on every run; the plugin itself is never built that way.)
+   #if defined (PARTICLEHOLD_FIXED_SEED)
+    engine.setSeed (PARTICLEHOLD_FIXED_SEED);
+   #else
     engine.setSeed ((std::uint64_t) juce::Random::getSystemRandom().nextInt64() ^ (std::uint64_t) juce::Time::getHighResolutionTicks());
+   #endif
     engine.prepare (48000.0);
     engine.randomSection().getLoop (keptLoop);
     presetSeen = presetNow();
