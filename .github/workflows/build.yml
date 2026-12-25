@@ -221,13 +221,16 @@ jobs:
           cp auval.log particlehold-macOS/auval.log 2>/dev/null || true
           cp pluginval-AU.log pluginval-VST3.log particlehold-macOS/ 2>/dev/null || true
           cat > particlehold-macOS/INSTALL.txt <<'TXT'
-          TYCHE RVG 0.4.0: install and set up
+          TYCHE RVG 0.5.0: install and set up
           (Tyche RVG is the new name of particlehold. The file is still called particlehold.component, so installing
           it replaces the old one. Saved projects keep their settings.)
 
-          NEW IN 0.4.0: three controls on the left of the window: HOLD FOLLOWS, COUNT LEGATO and SLEW DOWN (see "GOOD
-          TO KNOW" below). They start in positions that change nothing. The mapper is the same as in 0.3.0: if you
-          already have that one in Scripter, skip steps 6 to 9.
+          NEW IN 0.5.0: a PRESET menu at the top left of the window: Init and twelve presets. Choosing one sets the
+          controls; choosing the one already shown sets them again. Opening a project never loads a preset. Presets
+          leave alone MIDI OUT CH, SEND AS, SOURCE CC, the CV controller number, the TEMPO knob and TRIGGER, and do
+          not set up the mapper. The mapper is the same as in 0.3.0: if you already have it, skip steps 6 to 9.
+          (From 0.3.0 or older: also new are HOLD FOLLOWS, COUNT LEGATO and SLEW DOWN, which start where they change
+          nothing.)
           (From 0.2.0 or older: also new is the random section on the right, off until you switch on RANDOM or
           RND CLOCK. It needs the mapper from 0.3.0 or later: do steps 6 to 9 once on each Mac.)
 

@@ -1,4 +1,5 @@
 #include "Parameters.h"
+#include "Presets.h"
 
 #include <cmath>
 
@@ -18,6 +19,8 @@ const juce::StringArray tempoFromNames   { "Logic", "Tap", "S&H clock" };
 const juce::StringArray beatNames        { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16" };
 
 const juce::StringArray holdFollowsNames { "This clock", "Random beat", "Random clock" };
+
+const juce::StringArray presetNames (PhPresets::kNames, PhPresets::kNum);
 
 juce::String voltText (double v)
 {
@@ -226,6 +229,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                     const float x = t.getFloatValue();
                     return t.containsIgnoreCase ("ms") || ! t.containsIgnoreCase ("s") ? x : x * 1000.0f; })));
     }
+    // 0.5.0. Always added at the end. "Meta": it moves other controls, and Apple's validator insists that such a
+    // control says so.
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { preset, 4 }, "Preset", presetNames, 0,
+                                                         juce::AudioParameterChoiceAttributes().withMeta (true)));
     return l;
 }
 

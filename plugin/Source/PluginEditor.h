@@ -102,6 +102,15 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+// The Preset menu: choosing the entry already shown loads it again (to undo changes).
+class PresetMenu : public juce::ComboBox
+{
+public:
+    void showPopup() override;
+    void chosen (int index);                        // also used by the checks
+    std::function<void()> onSameAgain;
+};
+
 // The level bar of the Signal or Noise output (the value it last sent), drawn from 0 V.
 class LevelBar : public juce::Component, private juce::Timer
 {
@@ -252,6 +261,7 @@ private:
 
     ScopeView scope;
     juce::ComboBox sourceBox, sourceCcBox, channelBox;
+    PresetMenu presetBox;                           // 0.5.0
     juce::Slider levelKnob, slewKnob, rateKnob;
     Segmented rectifySwitch, rangeSwitch, modeSwitch, clockSwitch, sendAs;
     TriggerButton triggerButton;
@@ -274,7 +284,7 @@ private:
     LevelBar randomBar;
 
     std::unique_ptr<SliderAttachment> levelAtt, slewAtt, rateAtt, randomSliderAtt, cvAtt, tempoAtt, offsetAtt, randomLevelAtt, slewDownAtt;
-    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt, cvFromAtt, cvCcAtt, beatAtt, holdFollowsAtt;
+    std::unique_ptr<ComboAttachment> sourceAtt, sourceCcAtt, channelAtt, presetAtt, cvFromAtt, cvCcAtt, beatAtt, holdFollowsAtt;
     std::unique_ptr<ButtonAttachment> outOnAtt[3], randomOnAtt, randomClockOnAtt;
     juce::String shownLabels, shownSliderLine, shownCvLine;
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (awaiting the test in Logic)
+
+- A **Preset** menu at the top left of the window: Init and twelve presets (the README lists them). Opening a project
+  never loads one; choosing the one already shown loads it again. Presets leave alone the MIDI out channel, Send as,
+  the two CC number menus, the Tempo knob and the Trigger button.
+- One new control at the end of the list (33rd, `preset`). The first 32 controls, their MIDI numbers and what they do
+  are unchanged; the engine and the mapper are not touched.
+
 ## 0.4.0 (finished, 2026-12-24)
 
 - Tested in Logic on 2026-12-24: everything worked, no issues. The test: an old project as before, the hold following

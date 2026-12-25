@@ -48,6 +48,9 @@ namespace PhParams
     inline constexpr const char* countLegato   = "countLegato";    // off / on
     inline constexpr const char* slewDown      = "slewDown";       // Same (-1), Off (0), 5 ms .. 10 s
 
+    // Added at the end in 0.5.0 (ParameterID version 4).
+    inline constexpr const char* preset        = "preset";         // Init and twelve (Presets.h)
+
     inline constexpr float kSlewMinMs = 5.0f, kSlewMaxMs = 10000.0f;
 
     extern const char* const outputOnIds[3];       // signalOn, noiseOn, clockOn
@@ -63,6 +66,8 @@ namespace PhParams
     extern const juce::StringArray tempoFromNames;    // Logic, Tap, S&H clock
     extern const juce::StringArray holdFollowsNames;  // This clock, Random beat, Random clock
     extern const juce::StringArray beatNames;         // 4 bars .. 1/16
+
+    extern const juce::StringArray presetNames;       // Init .. Your Pulse (Presets.h)
 
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 

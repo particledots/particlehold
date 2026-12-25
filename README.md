@@ -9,8 +9,9 @@ Instruō tágh (legacy version), a sample and hold module. It is not a copy, con
 not affiliated with Instruō. The tágh is an analog module with no published firmware; its manual was used only to
 understand what the controls do. The maths is our own. It follows Bryn and reuses its engine.
 
-Status: **version 0.4.0, finished** (Hold follows, Count legato and Slew down; everything before them unchanged).
-Tested in Logic on 2026-12-24: everything in the test worked, with no issues. Version 0.3.0 (the random section) was tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
+Status: **version 0.5.0** (the Preset menu; everything before it unchanged), built and passing the automatic checks,
+**not yet tested in Logic**. Version 0.4.0 (Hold follows, Count legato and Slew down) is finished:
+tested in Logic on 2026-12-24: everything in the test worked, with no issues. Version 0.3.0 (the random section) was tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
 the test worked, with no issues seen or heard. Version 0.2.0 was tested in Logic on 2026-12-03 on the Intel Mac, 0.1.0
 on 2026-11-22 on both Macs: they worked as described.
 
@@ -62,6 +63,33 @@ Source Noise, Level 100%, rectifier off, Slew off, MIDI out channel 13, Signal a
 - **Resizing**: drag the bottom-right corner; 80% to 200% (1056 x 480 to 2640 x 1200), proportions locked, size saved
   with the project. Projects saved by 0.1.0 and 0.2.0 open at the same scale (the window is wider: 1320 x 600 at 100%,
   was 780 x 600), and never wider than the screen.
+
+## Presets (0.5.0)
+
+The **Preset** menu, top left of the window. Choosing a preset sets the controls; choosing the one already shown sets
+them again. The menu shows the last preset picked, also after you change a control. **Opening a project never loads a
+preset**: it brings back the controls as they were saved. A project from before 0.5.0 shows *Init* with its own
+settings (picking Init there resets them).
+
+| Preset | What you hear or see |
+|---|---|
+| Init | Everything back to the start: each new note takes a new value; the random section off. |
+| Slow Weather | No notes and no Play needed: Signal drifts somewhere new about every 3 1/2 seconds. |
+| Flicker Freeze | Hold a key and the value flickers wildly; let go and it freezes where it landed. |
+| Wheel Trail | While a key is held, Signal follows the mod wheel (the Source CC) up quickly and sinks slowly. |
+| Touch | How hard you play sets the value, soft low and hard high, legato notes included. |
+| Soft Steps | Random: a new value every beat, with rounded edges. |
+| Eight-Step Phrase | Random: eight steps locked in a loop. Turn Lock off for new ones. |
+| Loose Wire | Random: chaos, fluttering, swinging and drifting. |
+| Bar Wave | Random: a smooth triangle, one rise and fall a bar. |
+| Stutter Wave | Random: a ramp over half a bar that sometimes doubles or triples its speed. |
+| Stair Wave | Random: climbs and falls in eight stairs a bar. |
+| Same Heartbeat | With Logic playing, both halves step together in a changing rhythm. |
+| Your Pulse | No Play needed: your notes set the beat, Random steps in time and sometimes splits it. |
+
+*Soft Steps* to *Same Heartbeat* switch Random and Random clock on and, with Logic's tempo, run while Logic plays.
+Presets leave alone the MIDI out channel, Send as, Source CC, the CV controller number, the Tempo knob and the Trigger
+button, and they do not set up the mapper.
 
 ## Three additions to the sample and hold (0.4.0)
 
@@ -298,7 +326,8 @@ The random section follows the tágh version 2's manual (32 pages, 2023). It giv
   plugin (one with bypass); the look (the title inside its area at every window size, every text fitting, the live update lighter than
   drawing the whole panel); the panel (design size, every control live and moving only its own parameter, the texts
   under the knobs, the Trigger button, the clock and track lights, the output lights, the scope, resizing limits, saved
-  size). The run uploads pictures of the window (artifact **particlehold-window-pictures**).
+  size); since 0.5.0 the presets (each sets exactly its controls and leaves the others, does what its line says, is
+  never loaded by opening a project, and 80 changes while playing leave nothing on). The run uploads pictures of the window (artifact **particlehold-window-pictures**).
 - **macOS build**: universal binary (Apple Silicon + Intel), ad-hoc signing, Apple's `auval -v aumi Phld Pdot`,
   pluginval at strictness 5 (AU and VST3; since 0.3.0 a failure of either turns the build red), and the package (installer identical to the shared one, INSTALL.txt with
   the mapper steps, the mapper).
@@ -324,7 +353,7 @@ Plugin code `Phld`, manufacturer `Pdot`, bundle id `com.particledots.particlehol
 target `particlehold`, engine library `particlehold_engine`. Parameter ids, in order: `mode`, `level`, `rectify`,
 `slew`, `rate`, `range`, `clock`, `source`, `sourceCc`, `trigger`, `outChannel`, `signalOn`, `noiseOn`, `clockOn`,
 `sendAs`; added in 0.3.0: `randomOn`, `randomClockOn`, `algorithm`, `randomSlider`, `sliderMoves`, `randomLock`, `randomCv`,
-`randomCvFrom`, `randomCvCc`, `randomOffset`, `randomLevel`, `randomTempoFrom`, `randomBeat`, `randomTempo`; added in 0.4.0: `holdFollows`, `countLegato`, `slewDown`. Saved with
+`randomCvFrom`, `randomCvCc`, `randomOffset`, `randomLevel`, `randomTempoFrom`, `randomBeat`, `randomTempo`; added in 0.4.0: `holdFollows`, `countLegato`, `slewDown`; added in 0.5.0: `preset` (its menu order is fixed too). Saved with
 the project besides the parameters: `editorWidth` (the width of the left 780 units), `randomLoop`, `randomHeld`. The CC and note numbers above and the mapper's
 Source menu order are fixed too. These never change, so saved projects keep finding the plugin and its settings; new
 controls can only be added at the end.

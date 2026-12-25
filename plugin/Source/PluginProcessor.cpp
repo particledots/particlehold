@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Presets.h"
 
 ParticleholdProcessor::ParticleholdProcessor()
     : AudioProcessor (BusesProperties()),   // a MIDI effect: no audio buses
@@ -12,7 +13,25 @@ ParticleholdProcessor::ParticleholdProcessor()
     engine.setSeed ((std::uint64_t) juce::Random::getSystemRandom().nextInt64() ^ (std::uint64_t) juce::Time::getHighResolutionTicks());
     engine.prepare (48000.0);
     engine.randomSection().getLoop (keptLoop);
+    presetSeen = presetNow();
+    apvts.addParameterListener (PhParams::preset, this);
 }
+
+ParticleholdProcessor::~ParticleholdProcessor()
+{
+    apvts.removeParameterListener (PhParams::preset, this);
+    cancelPendingUpdate();
+}
+
+void ParticleholdProcessor::parameterChanged (const juce::String&, float value)
+{
+    const int now = juce::roundToInt (value);
+    if (opening.load() || presetSeen.exchange (now) == now) return;
+    if (juce::MessageManager::existsAndIsCurrentThread()) loadPreset();
+    else triggerAsyncUpdate();                               // automation: the controls are moved from the message thread
+}
+
+void ParticleholdProcessor::loadPreset() { PhPresets::load (apvts, presetNow()); }
 
 bool ParticleholdProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -211,7 +230,11 @@ void ParticleholdProcessor::setStateInformation (const void* data, int sizeInByt
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            cancelPendingUpdate();
+            opening = true;                                  // the saved settings, not the preset they once came from
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            presetSeen = presetNow();
+            opening = false;
             // The Trigger button is a momentary button: a project never opens with it held.
             if (auto* p = apvts.getParameter (PhParams::trigger)) p->setValueNotifyingHost (0.0f);
             // 0.3.0 and later: the loop and the held slider (older projects have neither).

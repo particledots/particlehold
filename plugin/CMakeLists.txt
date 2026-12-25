@@ -34,6 +34,7 @@ target_sources(particlehold PRIVATE
     Source/Style.h
     Source/Controls.h
     Source/TapTempo.h
+    Source/Presets.h
     Source/Controls.cpp
 )
 

@@ -41,11 +41,13 @@ struct ParticleholdDisplay
     std::atomic<unsigned long long> randomScopeCount { 0 };
 };
 
-class ParticleholdProcessor final : public juce::AudioProcessor
+class ParticleholdProcessor final : public juce::AudioProcessor,
+                                    private juce::AudioProcessorValueTreeState::Listener,
+                                    private juce::AsyncUpdater
 {
 public:
     ParticleholdProcessor();
-    ~ParticleholdProcessor() override = default;
+    ~ParticleholdProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -78,6 +80,11 @@ public:
     juce::AudioProcessorValueTreeState& getValueTreeState() { return apvts; }
     const ParticleholdDisplay& getDisplay() const { return display; }
 
+    // Loads the preset the Preset control names. Also happens by itself whenever that control changes (on the panel or
+    // by automation), but never when a project is opened: that brings back the controls as they were saved.
+    void loadPreset();
+    void loadPendingPreset() { handleUpdateNowIfNeeded(); }    // for the checks: a change made off the message thread
+
     // The panel's Tap button set a tempo (the Tempo control moves first): the beat starts now.
     void tapped() { taps.fetch_add (1); }
 
@@ -103,6 +110,10 @@ private:
         }
     };
 
+    void parameterChanged (const juce::String& id, float value) override;
+    void handleAsyncUpdate() override { loadPreset(); }
+    int presetNow() const { return juce::roundToInt (apvts.getRawParameterValue (PhParams::preset)->load()); }
+
     void process (juce::MidiBuffer& midi, int numSamples);
     void processBypassed (juce::MidiBuffer& midi, int numSamples);
     void publish();
@@ -121,6 +132,8 @@ private:
     float keptLoop[particlehold::kLoopSize] {};
     double keptHeld = 0.0;
     bool keptLoaded = false;
+    std::atomic<bool> opening { false };   // a project is being opened: the preset it names is not loaded
+    std::atomic<int> presetSeen { 0 };     // the same value once more is not a change
     bool wasPlaying = false, wasBypassed = false;
     double lastCall = -1.0;
     ParticleholdDisplay display;

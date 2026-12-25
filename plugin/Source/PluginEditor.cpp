@@ -260,6 +260,28 @@ void Segmented::paint (juce::Graphics& g)
     }
 }
 
+// ================================================================================================ preset menu
+void PresetMenu::showPopup()
+{
+    juce::PopupMenu m;
+    for (int i = 0; i < getNumItems(); ++i) m.addItem (i + 1, getItemText (i), true, i == getSelectedItemIndex());
+    m.setLookAndFeel (&getLookAndFeel());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withItemThatMustBeVisible (getSelectedId())
+                         .withInitiallySelectedItem (getSelectedId()).withMinimumWidth (getWidth()).withMaximumNumColumns (1),
+                     [safe = juce::Component::SafePointer<PresetMenu> (this)] (int result)
+                     {
+                         if (safe == nullptr) return;
+                         safe->hidePopup();
+                         if (result > 0) safe->chosen (result - 1);
+                     });
+}
+
+void PresetMenu::chosen (int i)
+{
+    if (i != getSelectedItemIndex()) setSelectedItemIndex (i, juce::sendNotificationSync);
+    else if (onSameAgain) onSameAgain();
+}
+
 // ================================================================================================ level bar
 LevelBar::LevelBar (ParticleholdProcessor& p, int o) : proc (p), output (o)
 {
@@ -518,6 +540,10 @@ ParticleholdPanel::ParticleholdPanel (ParticleholdProcessor& p)
     for (int n = 0; n < 128; ++n) sourceCcBox.addItem (PhParams::ccName (n), n + 1);
     for (int ch = 1; ch <= 16; ++ch) channelBox.addItem (juce::String (ch), ch);
     for (auto* b : { &sourceBox, &sourceCcBox, &channelBox }) addAndMakeVisible (*b);
+    presetBox.addItemList (PhParams::presetNames, 1);
+    presetBox.onSameAgain = [this] { proc.loadPreset(); };
+    addAndMakeVisible (presetBox);
+    presetAtt   = std::make_unique<ComboAttachment> (vts, PhParams::preset, presetBox);
     sourceAtt   = std::make_unique<ComboAttachment> (vts, PhParams::source, sourceBox);
     sourceCcAtt = std::make_unique<ComboAttachment> (vts, PhParams::sourceCc, sourceCcBox);
     channelAtt  = std::make_unique<ComboAttachment> (vts, PhParams::outChannel, channelBox);
@@ -614,6 +640,7 @@ std::vector<ParticleholdPanel::ControlInfo> ParticleholdPanel::controls()
         { &offsetKnob, PhParams::randomOffset }, { &randomLevelKnob, PhParams::randomLevel }, { &tempoSwitch, PhParams::randomTempoFrom },
         { &beatBox, PhParams::randomBeat }, { &tempoKnob, PhParams::randomTempo },
         { &holdFollowsBox, PhParams::holdFollows }, { &legatoSwitch, PhParams::countLegato }, { &slewDownKnob, PhParams::slewDown },
+        { &presetBox, PhParams::preset },
     };
 }
 
@@ -680,6 +707,7 @@ void ParticleholdPanel::resized()
     scope.setBounds (28, 68, ScopeView::kWidth, ScopeView::kHeight);
     now.setBounds (582, 68, 170, 162);
     channelBox.setBounds (1238, 13, 66, 24);
+    presetBox.setBounds (206, 13, 176, 24);
     sourceBox.setBounds (28, 303, 128, 24);
     sourceCcBox.setBounds (28, 357, 128, 24);
     levelKnob.setBounds (180, 293, 62, 62);
@@ -739,11 +767,12 @@ void ParticleholdPanel::paintBackdrop (juce::Graphics& g)
     // Header: the title between its two ornament lines.
     textIn (g, titleString, titleFont(), 660.0f + 4.0f, titleBaseline, goldText(), juce::Justification::centred, titleRight - titleLeft);
     g.setColour (gold());
-    g.fillRect (276.0f, 24.6f, ornamentLeftEnd - 276.0f, 0.8f);
-    g.fillRect (ornamentRightStart, 24.6f, 1044.0f - ornamentRightStart, 0.8f);
-    g.fillEllipse (274.2f, 23.2f, 3.6f, 3.6f);
-    g.fillEllipse (1042.2f, 23.2f, 3.6f, 3.6f);
+    g.fillRect (408.0f, 24.6f, ornamentLeftEnd - 408.0f, 0.8f);       // shorter since 0.5.0: the Preset menu is left of them
+    g.fillRect (ornamentRightStart, 24.6f, 912.0f - ornamentRightStart, 0.8f);
+    g.fillEllipse (406.2f, 23.2f, 3.6f, 3.6f);
+    g.fillEllipse (910.2f, 23.2f, 3.6f, 3.6f);
     textIn (g, "PARTICLEDOTS", font (11.0f, 2.5f), 22.0f, 29.0f, muted(), juce::Justification::centredLeft, 138.0f);
+    textIn (g, "PRESET", font (11.0f, 1.2f), 196.0f, 29.0f, muted(), juce::Justification::centredRight, 56.0f);
     textIn (g, "MIDI OUT CH", font (11.0f, 1.2f), 1230.0f, 29.0f, muted(), juce::Justification::centredRight, 94.0f);
 
     // Sections.
