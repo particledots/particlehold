@@ -9,9 +9,9 @@ Instruō tágh (legacy version), a sample and hold module. It is not a copy, con
 not affiliated with Instruō. The tágh is an analog module with no published firmware; its manual was used only to
 understand what the controls do. The maths is our own. It follows Bryn and reuses its engine.
 
-Status: **version 0.5.0** (the Preset menu; everything before it unchanged),
-**not yet tested in Logic**. Version 0.4.0 (Hold follows, Count legato and Slew down) is finished:
-tested in Logic on 2026-12-24: everything in the test worked, with no issues. Version 0.3.0 (the random section) was tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
+Status: **version 0.5.0, finished** (the Preset menu; everything before it unchanged).
+Tested in Logic on 2026-12-24: everything worked as described, on both Macs (Apple Silicon M4 and Intel). Version 0.4.0
+(Hold follows, Count legato and Slew down) was tested in Logic on 2026-12-24 with no issues. Version 0.3.0 (the random section) was tested in Logic on 2026-12-24 on both Macs (Apple Silicon M4 and Intel): all 8 steps of
 the test worked, with no issues seen or heard. Version 0.2.0 was tested in Logic on 2026-12-03 on the Intel Mac, 0.1.0
 on 2026-11-22 on both Macs: they worked as described.
 

@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.5.0 (awaiting the test in Logic)
+## 0.5.0 (finished, 2026-12-24)
+
+- Tested in Logic on 2026-12-24: everything worked as described. The test, on the M4 Mac: a saved project as before with
+  the menu on Init, the presets Slow Weather, Flicker Freeze, Wheel Trail, Touch and Your Pulse with Logic stopped, the
+  seven from Soft Steps to Same Heartbeat while playing, choosing a preset again, and a changed control restored with a
+  saved project. On the Intel Mac: the old project, the reload and two presets. One milestone was enough.
+- Automatic checks (GitHub run 51721332130): engine test 248 checks, hold test 150, random section test 159, 626,172
+  messages the same as the 0.2.0 engine's and 752,749 the same as the 0.3.0 engine's, mapper test 2,466, plugin-layer
+  check 698, none failed; auval passed as a MIDI effect; pluginval passed at strictness 5 (AU and VST3); universal binary.
 
 - A **Preset** menu at the top left of the window: Init and twelve presets (the README lists them). Opening a project
   never loads one; choosing the one already shown loads it again. Presets leave alone the MIDI out channel, Send as,
