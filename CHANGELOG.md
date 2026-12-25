@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.4.0 (being tested)
+## 0.4.0 (finished, 2026-12-24)
+
+- Tested in Logic on 2026-12-24: everything worked, no issues. The test: an old project as before, the hold following
+  the random section's beat and its Random clock, legato notes and a chord, a quick rise with a slow fall, Signal moving
+  a filter in the random rhythm through the mapper, and the settings restored with a saved project. One milestone was
+  enough.
+- Automatic checks (GitHub run 51687101471): engine test 248 checks, hold test 150, random section test 159, 626,172
+  messages the same as the 0.2.0 engine's and 752,749 the same as the 0.3.0 engine's, mapper test 2,466, plugin-layer
+  check 427, none failed; auval passed as a MIDI effect; pluginval passed at strictness 5 (AU and VST3); universal binary.
 
 - Three new controls at the end of the list (30 to 32), each starting where it changes nothing:
   Hold follows (This clock, Random beat, Random clock), Count legato (every new note counts, chords within 30 ms as
